@@ -8,7 +8,7 @@ The local tree also contains `.github/modernize/.runtime/agent-hooks` scripts th
 
 ## What was added
 
-- Contributor Covenant-inspired code of conduct with a practical private reporting path.
+- Code of conduct with a private reporting path that still needs a published maintainer contact.
 - `SUPPORT.md`, `GOVERNANCE.md`, and more explicit contributing/security guidance.
 - Bug, feature, docs, and connector issue forms; PR template; ideas, show-and-tell, and question discussion forms.
 - CI, scheduled/on-change security scanning, and tag-based artifact/release workflows.
@@ -20,6 +20,7 @@ These files do not prove that GitHub Discussions, private vulnerability reportin
 
 - CI has not been observed on GitHub Actions or against the pinned Compose PostgreSQL/Redis stack.
 - A security workflow has been defined but its first CodeQL/pip-audit run is unverified.
+- The tag workflow can package and create a GitHub release, but no release tag exists in the inspected checkout and the workflow has not been run.
 - Label seed script has not been run against GitHub.
 - Discussion forms only appear after Discussions are enabled in repository settings.
 - There is no maintainer roster or CODEOWNERS file; governance therefore describes the current founder-led state without inventing extra maintainers.

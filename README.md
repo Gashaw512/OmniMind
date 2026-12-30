@@ -6,10 +6,12 @@
 
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB.svg)](https://www.python.org/)
-[![Version](https://img.shields.io/badge/version-0.1.0-informational.svg)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/status-pre--release-informational.svg)](CHANGELOG.md)
 [![CI](https://github.com/Gashaw512/OmniMind/actions/workflows/ci.yml/badge.svg)](https://github.com/Gashaw512/OmniMind/actions)
 
 OmniMind gives organization applications a tenant-isolated API for their own knowledge. The current product slice supports organization/workspace management, scoped API keys, knowledge bases, document upload, extraction, chunking, processing status, and PostgreSQL keyword search with source provenance.
+
+Teams otherwise repeat the work of storing, extracting, authorizing, and searching private content inside each application. OmniMind is intended to give existing applications a shared HTTP boundary for that work while leaving their identity, business rules, and user experience in place. Today it covers the identity and first document-search steps; model-backed answers and external sources remain future work.
 
 ## Product status
 
@@ -20,7 +22,7 @@ OmniMind gives organization applications a tenant-isolated API for their own kno
 | Background extraction and chunking, keyword retrieval | Semantic/hybrid retrieval, assistants, model gateway, grounded chat |
 | OpenAPI, Docker Compose configuration | Python/TypeScript SDKs and chat widget |
 
-The document worker currently runs as an API background task. It is useful for local integration and small files; it is not a durable queue. See the [roadmap](docs/roadmap/ROADMAP.md) for milestone state and [security review](docs/security/TENANCY_SECURITY_REVIEW.md) for verification evidence.
+The package metadata is `0.1.0`, but this checkout has no release tag; treat the project as pre-release. The document worker currently runs as an API background task. It is useful for local integration and small files; it is not a durable queue. See the [roadmap](docs/roadmap/ROADMAP.md) for milestone state and [security review](docs/security/TENANCY_SECURITY_REVIEW.md) for verification evidence.
 
 ## Architecture
 
@@ -76,6 +78,37 @@ sequenceDiagram
 
 RLS derives tenant context from the authenticated API key. Search results only include completed documents visible to that key. The current retrieval strategy is PostgreSQL full-text search; answers, embeddings, and assistant chat are not implemented yet.
 
+## Stack and repository
+
+| Area | Current implementation |
+| --- | --- |
+| API and schemas | Python 3.12+, FastAPI, Pydantic |
+| Metadata and access control | PostgreSQL, SQLAlchemy 2, Alembic, forced RLS |
+| Request admission | Redis-backed rate limiting |
+| Document processing | PDF, DOCX, TXT, Markdown, CSV, XLSX extraction and chunking |
+| Search | PostgreSQL full-text search with a GIN index |
+| Local deployment | Docker Compose; PostgreSQL, Redis, API and a local file volume |
+
+```text
+apps/api/                 REST API and request handling
+packages/core/            Settings, database context, rate limiting
+packages/identity/        Tenant, workspace, key, knowledge models and schemas
+packages/knowledge/       Extraction, chunking, local object storage
+migrations/               Alembic schema and RLS changes
+tests/                    Unit and PostgreSQL integration tests
+docs/                     API, architecture, deployment, security, community
+```
+
+The current modular monolith has no standalone worker or frontend. Connectors, SDKs, and model providers are not present in the repository.
+
+## Security and self-hosting
+
+Organizations are resolved from verified API keys in transaction-local PostgreSQL context. Runtime and migration database roles are separate, tenant-owned tables use forced RLS, and composite foreign keys enforce tenant relationships. See the [security architecture](docs/architecture/security.md) and [self-hosting guide](docs/deployment/self-hosted.md). The Docker deployment is configured but has not been verified here against its pinned PostgreSQL 16 image.
+
+## Public API
+
+OpenAPI is published by the running API at `/v1/openapi.json` and Swagger UI at `/v1/docs`. The current API covers identity/workspaces, API-key lifecycle, knowledge bases, documents, and keyword retrieval. There are no Python or TypeScript SDKs yet.
+
 ## Documentation
 
 - [Installation and local configuration](docs/getting-started/installation.md)
@@ -89,6 +122,9 @@ RLS derives tenant context from the authenticated API key. Search results only i
 - [Contributing](CONTRIBUTING.md)
 - [Project status](docs/project-assessment/PROJECT_STATUS.md)
 - [Competitive analysis](docs/strategy/COMPETITIVE_ANALYSIS.md)
+- [Ecosystem direction](docs/strategy/ECOSYSTEM_STRATEGY.md)
+- [Future GitHub organization migration checklist](docs/strategy/ORGANIZATION_MIGRATION_CHECKLIST.md)
+- [Community guide](docs/community/README.md)
 - [Community support](SUPPORT.md)
 - [Code of conduct](CODE_OF_CONDUCT.md) · [Governance](GOVERNANCE.md)
 

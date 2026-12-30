@@ -12,8 +12,13 @@ flowchart TB
   Knowledge --> DB
   API --> Retrieval[PostgreSQL full-text search]
   Retrieval --> DB
+  Sources -. planned .-> Connectors[Website, database, REST connectors]
+  Connectors -. planned .-> Knowledge
+  API -. planned .-> Assistant[Assistant and conversation APIs]
+  Assistant -. planned .-> Retrieval
   API -. planned .-> Gateway[Provider-independent model gateway]
+  Gateway -. planned .-> Assistant
 ```
 
-PostgreSQL is the source of truth for metadata, tenant scope, and search. Redis currently backs API request limiting. Document content uses a local filesystem adapter in development. Ingestion runs as an in-process FastAPI background task and is not durable across API restarts.
+Solid edges represent current implementation; dashed edges and nodes are planned. PostgreSQL is the source of truth for metadata, tenant scope, and search. Redis currently backs API request limiting. Document content uses a local filesystem adapter in development. Ingestion runs as an in-process FastAPI background task and is not durable across API restarts.
 

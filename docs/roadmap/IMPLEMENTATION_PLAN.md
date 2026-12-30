@@ -31,12 +31,13 @@ Each milestone is issue-ready. Keep work in the modular monolith until a measure
 - **Acceptance:** duplicate requests are idempotent, failed stages are observable and retryable, stored paths carry tenant ownership.
 - **Tests required:** malicious files, parser limits, retry behavior, tenant path isolation, version history.
 
-## M3 — Retrieval and intelligence (planned)
+## M3 — Retrieval and intelligence (in progress: keyword path only)
 
 - **Objective:** produce evidence-backed answers from authorized sources.
 - **Tasks:** dimension-safe vector indexes, PostgreSQL full-text search, hybrid retrieval, filters, reranker interface, context assembly, citation validation, abstention.
 - **Dependencies:** M2 and provider gateway.
 - **Deliverables:** retrieval API and grounded answer service.
+- **Current implementation:** keyword search over completed document chunks with a GIN index and document provenance. Semantic retrieval, model generation, answer citations, and abstention remain planned.
 - **Acceptance:** authorization precedes model context construction; citations map only to retrieved evidence; insufficient evidence abstains.
 - **Tests required:** retrieval evaluation, prompt injection documents, permission filtering, citation validation.
 
