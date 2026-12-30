@@ -1,0 +1,15 @@
+# Roadmap
+
+Statuses reflect code in this repository as of the current milestone.
+
+| Milestone | State | Objective |
+| --- | --- | --- |
+| M0: Repository foundation | Complete | Establish maintainable package, migration, CI, and docs foundations |
+| M1: Identity and tenancy | In progress | Organizations, membership, workspaces, scoped API keys, RLS |
+| M2: Knowledge and ingestion | Planned | Versioned files, safe extraction, chunks, background jobs |
+| M3: Retrieval and intelligence | Planned | Permission-aware hybrid retrieval, citations, abstention |
+| M4: Assistant and conversations | Planned | Versioned assistant settings and conversation APIs |
+| M5: SDKs and release | Planned | Python and TypeScript clients, contract tests, 0.1 release |
+
+See [implementation plan](IMPLEMENTATION_PLAN.md) for acceptance criteria and test requirements. No milestone is considered complete until its stated tests run successfully.
+
