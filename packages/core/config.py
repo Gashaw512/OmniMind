@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -7,9 +8,32 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="OMNIMIND_", env_file=".env", extra="ignore")
 
     environment: str = "development"
-    database_url: str = "postgresql+psycopg://omnimind:omnimind@localhost:5432/omnimind"
+    database_url: str = (
+        "postgresql+psycopg://omnimind_runtime:runtime-local-only@localhost:5432/omnimind"
+    )
+    bootstrap_database_url: str = ""
+    migration_database_url: str = ""
     bootstrap_api_key: str = ""
+    api_key_pepper: str = ""
+    redis_url: str = "redis://localhost:6379/0"
+    rate_limit_requests: int = 120
+    rate_limit_window_seconds: int = 60
     cors_origins: list[str] = []
+
+    @model_validator(mode="after")
+    def validate_security_settings(self) -> "Settings":
+        if self.environment != "development":
+            if len(self.api_key_pepper.encode()) < 32:
+                raise ValueError("OMNIMIND_API_KEY_PEPPER must contain at least 32 random bytes")
+            if len(self.bootstrap_api_key.encode()) < 32:
+                raise ValueError("OMNIMIND_BOOTSTRAP_API_KEY must contain at least 32 random bytes")
+            if not self.bootstrap_database_url:
+                raise ValueError("OMNIMIND_BOOTSTRAP_DATABASE_URL is required outside development")
+            if not self.redis_url:
+                raise ValueError("OMNIMIND_REDIS_URL is required outside development")
+        if self.rate_limit_requests < 1 or self.rate_limit_window_seconds < 1:
+            raise ValueError("Rate limit values must be positive")
+        return self
 
 
 @lru_cache

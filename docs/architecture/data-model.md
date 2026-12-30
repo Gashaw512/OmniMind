@@ -1,6 +1,8 @@
 # Initial data model
 
-The first migration creates organizations, users, memberships, workspaces, and API keys. Primary keys are UUIDs. Memberships are unique per organization and user; workspace slugs are unique within an organization. Tenant-owned rows carry `organization_id` and use composite uniqueness where later composite foreign keys need an organization-aware target.
+The migrations create organizations, tenant-owned users, memberships, workspaces, API keys, and audit events. Primary keys are UUIDs. Memberships are unique per organization and user; workspace slugs are unique within an organization. Every tenant-owned row carries `organization_id`.
 
-PostgreSQL RLS is enabled and forced for organizations, memberships, and workspaces. The API binds `omnimind.organization_id` transaction-locally after authenticating an API key. API key lookup is global by its hash so the tenant can be discovered; the secret is never stored in plaintext.
+Composite foreign keys bind membership to a user in the same organization, API-key workspace scope to a workspace in the same organization, and audit actors to keys in the same organization. PostgreSQL RLS is enabled and forced for every current tenant-owned table. RLS resolves the tenant from the active API-key ID and HMAC digest set transaction-locally by the API; a client-supplied organization identifier is not trusted.
+
+Legacy user rows with memberships in multiple organizations are split into one tenant-owned user per organization by migration 0002. Orphan users cause the migration to fail and require operator reconciliation. Legacy API keys stored using unkeyed SHA-256 are revoked by migration 0002 because their original secrets cannot be migrated safely.
 

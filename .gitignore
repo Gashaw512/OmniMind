@@ -1,9 +1,13 @@
 .env
+.env.*.local
 .venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
 pytest-cache-files-*/
+.local-pg-test/
+.local-postgres/
+.postgres-test/
 .ruff_cache/
 .mypy_cache/
 *.egg-info/
@@ -11,4 +15,7 @@ dist/
 build/
 .coverage
 htmlcov/
+coverage.xml
+test-results/
+*.log
 

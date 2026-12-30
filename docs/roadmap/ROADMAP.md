@@ -1,11 +1,11 @@
 # Roadmap
 
-Statuses reflect code in this repository as of the current milestone.
+Statuses reflect code and observed verification in this repository as of the current milestone.
 
 | Milestone | State | Objective |
 | --- | --- | --- |
 | M0: Repository foundation | Complete | Establish maintainable package, migration, CI, and docs foundations |
-| M1: Identity and tenancy | In progress | Organizations, membership, workspaces, scoped API keys, RLS |
+| M1: Identity, tenancy, and security | In progress: local PostgreSQL verified; Docker image verification pending | Tenant roles, RLS, key lifecycle, and integration security tests |
 | M2: Knowledge and ingestion | Planned | Versioned files, safe extraction, chunks, background jobs |
 | M3: Retrieval and intelligence | Planned | Permission-aware hybrid retrieval, citations, abstention |
 | M4: Assistant and conversations | Planned | Versioned assistant settings and conversation APIs |

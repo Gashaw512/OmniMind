@@ -11,14 +11,15 @@ Each milestone is issue-ready. Keep work in the modular monolith until a measure
 - **Acceptance:** clean install, documented setup, CI runs format/lint/type/test stages.
 - **Tests required:** package import and CI checks.
 
-## M1 — Identity and tenancy (in progress)
+## M1 — Identity, tenancy, and database security (in progress)
 
-- **Objective:** provision an organization and isolate its initial resources.
-- **Tasks:** UUID models, Alembic migration, bootstrap key, API-key hashing, tenant-bound workspaces, PostgreSQL RLS.
+- **Objective:** establish tenant isolation enforced by PostgreSQL and independently restricted database roles.
+- **Tasks:** separate migrator/runtime/bootstrap/test roles; tenant RLS on all current tenant tables; composite tenant foreign keys; HMAC API keys with scopes, expiry, revoke, and rotate; request IDs, stable errors, readiness, Redis rate limits; PostgreSQL security integration suite.
 - **Dependencies:** M0.
-- **Deliverables:** organization and workspace REST endpoints.
-- **Acceptance:** credentials cannot read another organization's resources; transaction tenant context is cleared by transaction end.
-- **Tests required:** API cross-tenant tests, PostgreSQL RLS tests, migration upgrade/downgrade tests, connection-pool context reuse tests.
+- **Deliverables:** secured organization/workspace/API-key REST endpoints, forced RLS migration, database role setup, documented Docker test stack.
+- **Acceptance:** runtime role cannot own/bypass/alter RLS; tenant identity comes from a valid active key; bootstrap cannot directly read tenant tables; composite keys reject cross-tenant references; request and transaction cleanup cannot leak tenant context.
+- **Tests required:** PostgreSQL runtime/bootstrap/test role tests, cross-tenant read/update/delete tests, key expiry/revocation/rotation, migration privilege tests, pool reuse and rollback tests, Redis rate-limit tests.
+- **Current evidence:** 14 PostgreSQL security tests passed locally on PostgreSQL 18. Docker is unavailable here, so the Compose PostgreSQL 16/pgvector and Redis run remains unverified. CI is configured to run it.
 
 ## M2 — Knowledge and ingestion (planned)
 
@@ -58,9 +59,8 @@ Each milestone is issue-ready. Keep work in the modular monolith until a measure
 
 ## Issue-ready follow-up tasks
 
-1. Add PostgreSQL integration fixtures and prove RLS denies cross-tenant reads, writes, and pooled-connection context leakage.
-2. Separate migration and runtime PostgreSQL roles; remove broad organization insertion from the runtime role.
-3. Add API key scopes, revocation endpoint, and one-time credential delivery tests.
-4. Add request IDs, stable error schemas, pagination, and rate limiting.
-5. Implement knowledge base and versioned document schema, then safe ingestion worker stages.
+1. Run the CI workflow with Docker to verify the pinned pgvector/PostgreSQL 16 image and Redis service.
+2. Add a production DBA runbook for role provisioning, credential rotation, and migration job deployment.
+3. Add membership administration and user authentication only after a clear identity lifecycle is designed.
+4. Complete the security milestone review, then implement knowledge bases and versioned document ingestion.
 

@@ -8,7 +8,10 @@ from packages.core.database import Base
 from packages.identity import models  # noqa: F401
 
 config = context.config
-config.set_main_option("sqlalchemy.url", get_settings().database_url.replace("%", "%%"))
+migration_url = get_settings().migration_database_url
+if not migration_url:
+    raise RuntimeError("OMNIMIND_MIGRATION_DATABASE_URL must be set for Alembic")
+config.set_main_option("sqlalchemy.url", migration_url.replace("%", "%%"))
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 target_metadata = Base.metadata

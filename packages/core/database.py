@@ -1,4 +1,5 @@
 from collections.abc import Generator
+from uuid import UUID
 
 from sqlalchemy import Connection, create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Session, SessionTransaction, sessionmaker
@@ -11,30 +12,71 @@ class Base(DeclarativeBase):
 
 
 settings = get_settings()
-engine = create_engine(settings.database_url, pool_pre_ping=True)
+engine = create_engine(
+    settings.database_url,
+    pool_pre_ping=True,
+    pool_size=10,
+    max_overflow=10,
+    pool_recycle=1800,
+)
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+bootstrap_engine = (
+    create_engine(settings.bootstrap_database_url, pool_pre_ping=True, pool_size=2, max_overflow=0)
+    if settings.bootstrap_database_url
+    else None
+)
+BootstrapSessionLocal = (
+    sessionmaker(bind=bootstrap_engine, expire_on_commit=False) if bootstrap_engine else None
+)
 
 
 @event.listens_for(Session, "after_begin")
 def _set_transaction_tenant(
     session: Session, transaction: SessionTransaction, connection: Connection
 ) -> None:
-    organization_id = session.info.get("organization_id")
-    if organization_id is not None and connection.dialect.name == "postgresql":
+    key_id = session.info.get("api_key_id")
+    key_digest = session.info.get("api_key_digest")
+    if key_id is not None and key_digest is not None and connection.dialect.name == "postgresql":
         connection.execute(
-            text("select set_config('omnimind.organization_id', :org, true)"),
-            {"org": str(organization_id)},
+            text(
+                "select set_config('omnimind.api_key_id', :key_id, true), "
+                "set_config('omnimind.api_key_digest', :key_digest, true)"
+            ),
+            {"key_id": str(key_id), "key_digest": key_digest},
         )
 
 
-def bind_tenant(session: Session, organization_id: object) -> None:
-    """Bind a tenant to the current transaction and all later transactions in this session."""
-    session.info["organization_id"] = organization_id
+class TenantContextError(RuntimeError):
+    pass
+
+
+def bind_api_key(session: Session, key_id: UUID, key_digest: str) -> None:
+    """Bind a verified credential; RLS derives its tenant from this unforgeable pair."""
+    existing_id = session.info.get("api_key_id")
+    existing_digest = session.info.get("api_key_digest")
+    if existing_id is not None and (existing_id != key_id or existing_digest != key_digest):
+        raise TenantContextError("A database session cannot change API key context")
+    if existing_id is None and session.in_nested_transaction():
+        raise TenantContextError("API key context cannot first be bound inside a savepoint")
+    session.info["api_key_id"] = key_id
+    session.info["api_key_digest"] = key_digest
     if session.bind is not None and session.bind.dialect.name == "postgresql":
         session.execute(
-            text("select set_config('omnimind.organization_id', :org, true)"),
-            {"org": str(organization_id)},
+            text(
+                "select set_config('omnimind.api_key_id', :key_id, true), "
+                "set_config('omnimind.api_key_digest', :key_digest, true)"
+            ),
+            {"key_id": str(key_id), "key_digest": key_digest},
         )
+
+
+def clear_tenant(session: Session) -> None:
+    """End the transaction before dropping request context from this Session."""
+    try:
+        session.rollback()
+    finally:
+        session.info.pop("api_key_id", None)
+        session.info.pop("api_key_digest", None)
 
 
 def get_session() -> Generator[Session, None, None]:
@@ -42,4 +84,20 @@ def get_session() -> Generator[Session, None, None]:
     try:
         yield session
     finally:
-        session.close()
+        try:
+            clear_tenant(session)
+        finally:
+            session.close()
+
+
+def get_bootstrap_session() -> Generator[Session, None, None]:
+    if BootstrapSessionLocal is None:
+        raise RuntimeError("Bootstrap database credentials are not configured")
+    session = BootstrapSessionLocal()
+    try:
+        yield session
+    finally:
+        try:
+            clear_tenant(session)
+        finally:
+            session.close()

@@ -3,15 +3,22 @@ services:
     image: pgvector/pgvector:pg16
     environment:
       POSTGRES_DB: omnimind
-      POSTGRES_USER: omnimind
-      POSTGRES_PASSWORD: omnimind
+      POSTGRES_USER: omnimind_admin
+      POSTGRES_PASSWORD: ${OMNIMIND_ADMIN_PASSWORD:-local-admin-only-change-this}
+      OMNIMIND_MIGRATION_PASSWORD: ${OMNIMIND_MIGRATION_PASSWORD:-local-migrate-only-change-this}
+      OMNIMIND_RUNTIME_PASSWORD: ${OMNIMIND_RUNTIME_PASSWORD:-local-runtime-only-change-this}
+      OMNIMIND_BOOTSTRAP_DB_PASSWORD: ${OMNIMIND_BOOTSTRAP_DB_PASSWORD:-local-bootstrap-only-change-this}
+      OMNIMIND_TEST_DB_PASSWORD: ${OMNIMIND_TEST_DB_PASSWORD:-local-test-only-change-this}
     ports: ["5432:5432"]
-    volumes: ["postgres_data:/var/lib/postgresql/data"]
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infrastructure/docker/init-roles.sql:/docker-entrypoint-initdb.d/10-roles.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U omnimind -d omnimind"]
+      test: ["CMD-SHELL", "pg_isready -U omnimind_admin -d omnimind"]
       interval: 5s
       timeout: 3s
-      retries: 10
+      retries: 20
+
   redis:
     image: redis:7-alpine
     ports: ["6379:6379"]
@@ -19,7 +26,44 @@ services:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
+      retries: 20
+
+  migrate:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      OMNIMIND_ENVIRONMENT: development
+      OMNIMIND_MIGRATION_DATABASE_URL: postgresql+psycopg://omnimind_migrator:${OMNIMIND_MIGRATION_PASSWORD:-local-migrate-only-change-this}@postgres:5432/omnimind
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    environment:
+      OMNIMIND_ENVIRONMENT: development
+      OMNIMIND_DATABASE_URL: postgresql+psycopg://omnimind_runtime:${OMNIMIND_RUNTIME_PASSWORD:-local-runtime-only-change-this}@postgres:5432/omnimind
+      OMNIMIND_BOOTSTRAP_DATABASE_URL: postgresql+psycopg://omnimind_bootstrap:${OMNIMIND_BOOTSTRAP_DB_PASSWORD:-local-bootstrap-only-change-this}@postgres:5432/omnimind
+      OMNIMIND_BOOTSTRAP_API_KEY: ${OMNIMIND_BOOTSTRAP_API_KEY:?Set OMNIMIND_BOOTSTRAP_API_KEY in .env}
+      OMNIMIND_API_KEY_PEPPER: ${OMNIMIND_API_KEY_PEPPER:?Set OMNIMIND_API_KEY_PEPPER in .env}
+      OMNIMIND_REDIS_URL: redis://redis:6379/0
+    ports: ["8000:8000"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=2)"]
+      interval: 10s
+      timeout: 3s
       retries: 10
+
 volumes:
   postgres_data:
 

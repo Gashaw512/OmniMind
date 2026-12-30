@@ -7,51 +7,42 @@
 ![Version 0.1.0](https://img.shields.io/badge/version-0.1.0-informational.svg)
 ![CI](https://github.com/omnimind/omnimind/actions/workflows/ci.yml/badge.svg)
 
-OmniMind is an API-first foundation for giving applications secure access to an organization's knowledge. The first implementation milestone establishes tenant identity and workspace boundaries. Knowledge ingestion, retrieval, and grounded answers are planned follow-on milestones and are not implemented yet.
+OmniMind is an API-first foundation for giving applications secure access to an organization's knowledge. The current implementation establishes organization identity, workspace boundaries, and PostgreSQL tenant enforcement. Knowledge ingestion, retrieval, and grounded answers are planned follow-on milestones.
 
 ## Why OmniMind
 
-Organizations need applications to answer questions from internal knowledge without embedding retrieval infrastructure and provider-specific code in every product. OmniMind is designed as a self-hostable, modular monolith with a stable API boundary, explicit tenant ownership, and provider adapters added behind interfaces as the platform grows.
+Organizations need applications to answer questions from internal knowledge without embedding retrieval infrastructure and provider-specific code in every product. OmniMind is designed as a self-hostable modular monolith with explicit tenant ownership, a stable API boundary, and provider adapters added behind interfaces as the platform grows.
 
 ## Status
 
 | Area | State |
 | --- | --- |
-| Organization bootstrap and scoped API keys | Implemented, initial foundation |
-| Workspaces and tenant-scoped database access | Implemented, initial foundation |
-| PostgreSQL RLS migration | Implemented for organization, membership, workspace tables |
-| Document ingestion and retrieval | Planned |
-| Assistant runtime, citations, conversations | Planned |
-| Python and TypeScript SDKs | Planned |
-| Production deployment and operational hardening | Planned |
+| Organization bootstrap, membership, and workspaces | Implemented |
+| Scoped API keys, HMAC storage, expiry, revocation, rotation, and audit | Implemented and PostgreSQL integration tested |
+| RLS and composite tenant foreign keys | Implemented; local PostgreSQL 18 tests pass |
+| Runtime, bootstrap, migration, and test roles | Implemented; role checks pass on local PostgreSQL |
+| Redis rate limiting, request IDs, stable errors, readiness | Implemented; Redis-backed test is in CI |
+| Docker Compose PostgreSQL 16/pgvector deployment | Configured; not executed in this environment |
+| Document ingestion, retrieval, assistants, citations, and SDKs | Planned |
+
+See the [tenancy security review](docs/security/TENANCY_SECURITY_REVIEW.md) for controls, evidence, and remaining verification.
 
 ## Architecture
 
-The first release uses one API process and a PostgreSQL database. Background workers, object storage, retrieval, and model providers will be added when their corresponding vertical slices are implemented.
+The API and worker direction remains a modular monolith. Alembic runs as a one-shot process using the migration role; the API uses separate runtime and narrowly privileged bootstrap connections.
 
 ```mermaid
 flowchart LR
-  App[Organization application] -->|HTTPS /v1| API[FastAPI API]
-  API --> Auth[API key authentication]
-  API --> DB[(PostgreSQL + RLS)]
-  DB --> Org[Organizations and memberships]
-  DB --> WS[Workspaces]
+  Client[Organization application] -->|HTTPS /v1| API[FastAPI API]
+  API -->|runtime role| PG[(PostgreSQL + forced RLS)]
+  API -->|bootstrap role: one function| Provision[Atomic organization provisioning]
+  Migrate[One-shot Alembic job] -->|migration role| PG
+  API --> Redis[(Redis rate limiter)]
 ```
 
-```mermaid
-sequenceDiagram
-  participant Admin
-  participant API
-  participant DB
-  Admin->>API: POST /v1/organizations with bootstrap credential
-  API->>DB: Create organization, owner membership, hashed API key
-  API-->>Admin: Organization and one-time API key
-  Admin->>API: Workspace request with Bearer key
-  API->>DB: Resolve key, bind tenant to transaction
-  DB-->>API: Tenant-visible workspace data
-```
+For tenant-owned queries, the API binds the verified API-key ID and its HMAC digest with PostgreSQL transaction-local settings. RLS resolves the organization from that active key; a client-supplied organization ID is never the database tenant context.
 
-See [architecture overview](docs/architecture/overview.md) and [security model](docs/architecture/security.md).
+See [architecture overview](docs/architecture/overview.md), [security architecture](docs/architecture/security.md), and the [data model](docs/architecture/data-model.md).
 
 ## Quick start
 
@@ -61,22 +52,19 @@ Requirements: Python 3.12+, Docker Compose, and a local shell.
 cp .env.example .env
 ```
 
-Set `OMNIMIND_BOOTSTRAP_API_KEY` in `.env` to a long random value, then:
+Replace every `replace-...` password or secret in `.env`. Use independent random passwords for all database roles, a bootstrap API credential, and an API-key pepper of at least 32 random bytes. Then start the stack:
 
 ```bash
-docker compose up -d
-python -m venv .venv
-# Activate the virtual environment for your shell, then:
-python -m pip install -e ".[dev]"
-alembic upgrade head
-uvicorn apps.api.main:app --reload
+docker compose up --build -d
 ```
 
-OpenAPI is served at `http://localhost:8000/v1/docs`. The included Compose file starts PostgreSQL with pgvector and Redis; the current API slice uses PostgreSQL and does not yet use Redis.
+Compose starts PostgreSQL with pgvector, Redis, runs Alembic as `omnimind_migrator`, then starts the API as `omnimind_runtime`. Organization creation uses a separate `omnimind_bootstrap` DB connection. OpenAPI is at `http://localhost:8000/v1/docs`.
+
+The initial database role script runs only when PostgreSQL initializes a fresh data volume. Changing role passwords in `.env` does not change credentials in an existing volume; rotate those roles through an administrative procedure.
 
 ## Create an organization and workspace
 
-Organization creation uses the server-side bootstrap credential. The returned API key is shown once; store it in a secret manager.
+Organization creation uses the server-side bootstrap credential and the database's restricted provisioning function. The response includes an API key secret once. Store it in a secret manager.
 
 ```bash
 curl -X POST http://localhost:8000/v1/organizations \
@@ -89,35 +77,67 @@ Use the returned `api_key` as a Bearer credential:
 
 ```bash
 curl -X POST http://localhost:8000/v1/workspaces \
-  -H 'Authorization: Bearer omni_…' -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer omni_v1_…' -H 'Content-Type: application/json' \
   -d '{"name":"Operations","slug":"operations"}'
 ```
 
-The bootstrap credential is an initial setup mechanism, not a user management system. API key rotation, membership administration, and scoped permissions are planned before a production release.
+The organization key has an initial 90-day expiry. API keys can be created with a subset of the caller's scopes, listed, revoked, and rotated through `/v1/api-keys`. A secret is returned only on create or rotate.
 
-## API example
+## Current API
 
-```http
-GET /v1/organizations HTTP/1.1
-Host: localhost:8000
-Authorization: Bearer omni_…
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/v1/health` | Process health |
+| `GET` | `/v1/ready` | PostgreSQL and Redis readiness |
+| `POST` | `/v1/organizations` | Bootstrap an organization and owner key |
+| `GET` | `/v1/organizations`, `/v1/organizations/{id}` | Read the authenticated organization |
+| `POST`, `GET` | `/v1/workspaces` | Create and list accessible workspaces |
+| `GET` | `/v1/workspaces/{id}` | Read an accessible workspace |
+| `POST`, `GET` | `/v1/api-keys` | Create and list keys within caller scope |
+| `POST` | `/v1/api-keys/{id}/rotate` | Atomically revoke and replace a key |
+| `DELETE` | `/v1/api-keys/{id}` | Revoke a key |
+
+All errors use an `{ "error": {"code", "message"}, "request_id" }` envelope. Responses include `X-Request-ID`.
+
+## Security model
+
+- PostgreSQL roles are separate: migration owns objects, runtime has scoped DML without schema ownership or `BYPASSRLS`, bootstrap can execute only the atomic organization provisioning function, and test has non-owner test grants.
+- RLS is enabled and forced on organizations, users, memberships, workspaces, API keys, and audit events.
+- RLS derives tenant identity from a verified active key ID plus HMAC digest. Missing or forged tenant settings return no tenant.
+- Composite foreign keys prevent memberships, workspace-scoped keys, and audit actors from crossing organizations.
+- API secrets are 256-bit random values. PostgreSQL stores keyed HMAC-SHA-256 digests, never plaintext secrets. Do not log SQL parameters for authentication statements.
+- Redis backs request rate limiting. In development only, a process-local fallback is used if Redis is unavailable; non-development environments fail admission with 503.
+
+Read [docs/security/TENANCY_SECURITY_REVIEW.md](docs/security/TENANCY_SECURITY_REVIEW.md) for tested and unverified controls. This repository is not represented as production-ready.
+
+## PostgreSQL security tests
+
+The tenancy suite uses PostgreSQL, not SQLite. CI provisions the Compose PostgreSQL/pgvector image and Redis, migrates the dedicated `omnimind_test` database as the migration role, and executes tests through runtime/bootstrap/test roles.
+
+For a local test run with Docker:
+
+```bash
+docker compose up -d postgres redis
 ```
 
-```json
-[{"id":"…","name":"Acme","slug":"acme","created_at":"2026-01-01T00:00:00Z"}]
+Configure the `OMNIMIND_TEST_*` URLs in `.env`, then run Alembic against the test database using the migration URL and execute:
+
+```bash
+pytest
 ```
 
-Assistant responses and source citations are not available in this milestone.
+If PostgreSQL variables are absent, PostgreSQL tests are skipped with a reason. A successful SQLite run is not evidence of RLS behavior. The test suite covers organization, workspace, membership and user isolation; update and delete filtering; bootstrap restrictions; API-key expiry/revocation/rotation; runtime role restrictions; composite foreign keys; pooled connection reuse; rollback and nested transaction behavior.
 
 ## Repository layout
 
 ```text
-apps/api/                 FastAPI application and HTTP routes
-packages/core/            Settings and SQLAlchemy session management
-packages/identity/        Tenant identity models and API schemas
-migrations/               Alembic environment and schema history
-tests/                    API tenancy tests
-docs/                     Architecture, API, development, deployment, roadmap
+apps/api/                 FastAPI routes and request handling
+packages/core/            Settings, database session context, rate limiting
+packages/identity/        Tenant models, API-key lifecycle, public schemas
+migrations/               Alembic revisions and RLS/function definitions
+infrastructure/docker/    Local PostgreSQL role provisioning
+tests/integration/        PostgreSQL security tests
+docs/                     Architecture, API, deployment, and security docs
 ```
 
 ## Development
@@ -130,17 +150,13 @@ mypy apps packages
 pytest
 ```
 
-The initial automated test uses SQLite for API behavior and does not exercise PostgreSQL RLS. PostgreSQL integration and adversarial cross-tenant tests are required before claiming production-grade isolation. See [development setup](docs/development/setup.md) and [testing](docs/development/testing.md).
+Read [development setup](docs/development/setup.md), [testing](docs/development/testing.md), and [contributing guidance](CONTRIBUTING.md).
 
 ## Roadmap
 
-The implementation plan is organized into testable milestones in [ROADMAP.md](docs/roadmap/ROADMAP.md) and [IMPLEMENTATION_PLAN.md](docs/roadmap/IMPLEMENTATION_PLAN.md). Near-term work adds assistant and knowledge models, safe document ingestion, permission-aware hybrid retrieval, and evidence-backed answers before SDKs and broader deployment targets.
+The [roadmap](docs/roadmap/ROADMAP.md) and [implementation plan](docs/roadmap/IMPLEMENTATION_PLAN.md) distinguish implementation from verification. The next product milestone adds safe document ingestion after the tenancy/security milestone's Docker image verification completes.
 
-## Contributing and support
+## License and support
 
-Read [contributing guidance](CONTRIBUTING.md). Use GitHub issues for defects and scoped feature proposals once this repository is published. Security reports should follow [SECURITY.md](SECURITY.md).
-
-## License
-
-OmniMind is licensed under the [MIT License](LICENSE).
+OmniMind is licensed under the [MIT License](LICENSE). For security reports, follow [SECURITY.md](SECURITY.md).
 

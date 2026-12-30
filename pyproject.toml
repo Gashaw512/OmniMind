@@ -17,6 +17,7 @@ dependencies = [
   "sqlalchemy>=2.0.37,<3",
   "alembic>=1.14,<2",
   "psycopg[binary]>=3.2,<4",
+  "redis>=5.2,<7",
 ]
 
 [project.optional-dependencies]
@@ -28,6 +29,7 @@ packages = ["apps", "packages"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+markers = ["integration: tests that require PostgreSQL with OmniMind roles and migrations"]
 
 [tool.ruff]
 line-length = 100
@@ -39,6 +41,7 @@ select = ["E", "F", "I", "UP", "B"]
 
 [tool.ruff.lint.per-file-ignores]
 "apps/api/routes.py" = ["B008"]
+"migrations/versions/0002_security_tenancy.py" = ["E501"]
 
 [tool.mypy]
 python_version = "3.12"

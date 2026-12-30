@@ -1,6 +1,8 @@
 # Security policy
 
-Do not report security vulnerabilities in public issues. Until a private security contact is configured, contact the repository maintainers through GitHub's private vulnerability reporting feature if enabled.
+Do not report vulnerabilities in public issues. Until a private security contact is configured, use GitHub's private vulnerability reporting feature if enabled.
 
-The current milestone uses a server-side bootstrap credential and organization API keys stored as SHA-256 hashes. API keys are returned once. Use a high-entropy value, TLS, and secret storage. This is an early foundation: fine-grained key scopes, rotation endpoints, rate limiting, audit logging, and PostgreSQL integration security tests are not yet implemented.
+API keys are high-entropy, returned once, and stored only as keyed HMAC digests. Keep `OMNIMIND_API_KEY_PEPPER`, bootstrap credentials, and database role passwords in a secret manager. Do not enable SQL parameter logging for the authentication or RLS context statements. Runtime and migration database credentials must remain separate.
+
+The PostgreSQL integration suite is the source of evidence for RLS behavior; SQLite results are not accepted as tenant-isolation verification. See [the tenancy security review](docs/security/TENANCY_SECURITY_REVIEW.md) for the implemented controls and outstanding deployment verification.
 
