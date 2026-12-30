@@ -18,6 +18,10 @@ dependencies = [
   "alembic>=1.14,<2",
   "psycopg[binary]>=3.2,<4",
   "redis>=5.2,<7",
+  "python-multipart>=0.0.20,<1",
+  "pypdf>=5.1,<7",
+  "python-docx>=1.1,<2",
+  "openpyxl>=3.1,<4",
 ]
 
 [project.optional-dependencies]
@@ -42,9 +46,14 @@ select = ["E", "F", "I", "UP", "B"]
 [tool.ruff.lint.per-file-ignores]
 "apps/api/routes.py" = ["B008"]
 "migrations/versions/0002_security_tenancy.py" = ["E501"]
+"migrations/versions/0003_knowledge_documents.py" = ["E501"]
 
 [tool.mypy]
 python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["docx.*", "openpyxl.*", "pypdf.*"]
+ignore_missing_imports = true
 

@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     rate_limit_requests: int = 120
     rate_limit_window_seconds: int = 60
     cors_origins: list[str] = []
+    storage_path: str = ".omnimind-data"
+    max_upload_bytes: int = 25 * 1024 * 1024
 
     @model_validator(mode="after")
     def validate_security_settings(self) -> "Settings":
@@ -33,6 +35,8 @@ class Settings(BaseSettings):
                 raise ValueError("OMNIMIND_REDIS_URL is required outside development")
         if self.rate_limit_requests < 1 or self.rate_limit_window_seconds < 1:
             raise ValueError("Rate limit values must be positive")
+        if self.max_upload_bytes < 1:
+            raise ValueError("Upload size limit must be positive")
         return self
 
 

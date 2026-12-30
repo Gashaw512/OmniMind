@@ -6,6 +6,8 @@ __pycache__/
 .pytest_cache/
 pytest-cache-files-*/
 .local-pg-test/
+.omnimind-data/
+.tmp/
 .local-postgres/
 .postgres-test/
 .ruff_cache/

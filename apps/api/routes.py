@@ -1,34 +1,73 @@
+import hashlib
 import json
 import secrets
 from collections.abc import Generator
 from datetime import UTC, datetime, timedelta
+from pathlib import PurePath
+from typing import cast
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
-from sqlalchemy import select, text
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Header,
+    HTTPException,
+    UploadFile,
+    status,
+)
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from packages.core.config import get_settings
-from packages.core.database import bind_api_key, clear_tenant, get_bootstrap_session, get_session
+from packages.core.database import (
+    SessionLocal,
+    bind_api_key,
+    clear_tenant,
+    get_bootstrap_session,
+    get_session,
+)
 from packages.core.rate_limit import limiter
 from packages.identity.api_keys import ALLOWED_SCOPES, inspect_key, issue_key
-from packages.identity.models import ApiKey, AuditEvent, Organization, Workspace
+from packages.identity.models import (
+    ApiKey,
+    AuditEvent,
+    Document,
+    DocumentChunk,
+    KnowledgeBase,
+    Organization,
+    Workspace,
+)
 from packages.identity.schemas import (
     ApiKeyCreate,
     ApiKeyCreated,
     ApiKeyRead,
     ApiKeySecretCreated,
+    DocumentRead,
+    KnowledgeBaseCreate,
+    KnowledgeBaseRead,
     OrganizationCreate,
     OrganizationRead,
     Principal,
+    SearchRequest,
+    SearchResponse,
+    SearchResult,
     WorkspaceCreate,
     WorkspaceRead,
 )
+from packages.knowledge.ingestion import (
+    SUPPORTED_EXTENSIONS,
+    extract_text,
+    split_chunks,
+)
+from packages.knowledge.storage import LocalObjectStore
 
 router = APIRouter()
 settings = get_settings()
 OWNER_SCOPES = sorted(ALLOWED_SCOPES)
+object_store = LocalObjectStore()
 
 
 def _unauthorized() -> HTTPException:
@@ -90,6 +129,47 @@ def _key_read(record: ApiKey) -> ApiKeyRead:
         last_used_at=record.last_used_at,
         created_at=record.created_at,
     )
+
+
+def process_document(api_key_id: UUID, key_digest: str, document_id: UUID) -> None:
+    """Run extraction in a fresh tenant-bound session after the upload response is sent."""
+    session = SessionLocal()
+    try:
+        bind_api_key(session, api_key_id, key_digest)
+        document = session.get(Document, document_id)
+        if document is None:
+            return
+        document.status = "processing"
+        document.error_message = None
+        session.commit()
+        try:
+            raw = object_store.get(document.object_key)
+            content = extract_text(document.filename, raw)
+            chunks = split_chunks(content)
+            session.execute(delete(DocumentChunk).where(DocumentChunk.document_id == document.id))
+            session.add_all(
+                DocumentChunk(
+                    organization_id=document.organization_id,
+                    document_id=document.id,
+                    chunk_index=index,
+                    content=chunk,
+                    metadata_json={"filename": document.filename},
+                )
+                for index, chunk in enumerate(chunks)
+            )
+            document.status = "completed" if chunks else "failed"
+            document.error_message = None if chunks else "No extractable text was found"
+            session.commit()
+        except Exception:
+            session.rollback()
+            document = session.get(Document, document_id)
+            if document is not None:
+                document.status = "failed"
+                document.error_message = "Document extraction or indexing failed"
+                session.commit()
+    finally:
+        clear_tenant(session)
+        session.close()
 
 
 @router.get("/organizations", response_model=list[OrganizationRead])
@@ -180,6 +260,320 @@ def get_organization(
     if organization is None:
         raise HTTPException(status_code=404, detail="Organization not found")
     return OrganizationRead.model_validate(organization)
+
+
+@router.post("/knowledge-bases", response_model=KnowledgeBaseRead, status_code=201)
+def create_knowledge_base(
+    payload: KnowledgeBaseCreate,
+    context: tuple[Principal, Session] = Depends(_tenant_session_with_db),
+) -> KnowledgeBaseRead:
+    principal, session = context
+    _require_scope(principal, "knowledge:write")
+    if principal.workspace_id is not None and payload.workspace_id != principal.workspace_id:
+        raise HTTPException(
+            status_code=403, detail="Knowledge base is outside the API key workspace"
+        )
+    if payload.workspace_id is not None:
+        workspace = session.scalar(
+            select(Workspace).where(
+                Workspace.id == payload.workspace_id,
+                Workspace.organization_id == principal.organization_id,
+            )
+        )
+        if workspace is None:
+            raise HTTPException(status_code=404, detail="Workspace not found")
+    knowledge_base = KnowledgeBase(
+        organization_id=principal.organization_id,
+        workspace_id=payload.workspace_id,
+        name=payload.name,
+        description=payload.description,
+    )
+    session.add(knowledge_base)
+    session.flush()
+    session.add(
+        AuditEvent(
+            organization_id=principal.organization_id,
+            workspace_id=knowledge_base.workspace_id,
+            actor_api_key_id=principal.api_key_id,
+            action="knowledge_base.created",
+            resource_type="knowledge_base",
+            resource_id=knowledge_base.id,
+            details={},
+        )
+    )
+    session.commit()
+    session.refresh(knowledge_base)
+    return KnowledgeBaseRead.model_validate(knowledge_base)
+
+
+@router.get("/knowledge-bases", response_model=list[KnowledgeBaseRead])
+def list_knowledge_bases(
+    context: tuple[Principal, Session] = Depends(_tenant_session_with_db),
+) -> list[KnowledgeBaseRead]:
+    principal, session = context
+    _require_scope(principal, "knowledge:read")
+    query = select(KnowledgeBase).where(KnowledgeBase.organization_id == principal.organization_id)
+    if principal.workspace_id is not None:
+        query = query.where(KnowledgeBase.workspace_id == principal.workspace_id)
+    return [
+        KnowledgeBaseRead.model_validate(row)
+        for row in session.scalars(query.order_by(KnowledgeBase.created_at.desc()))
+    ]
+
+
+@router.post(
+    "/knowledge-bases/{knowledge_base_id}/documents",
+    response_model=DocumentRead,
+    status_code=202,
+)
+async def upload_document(
+    knowledge_base_id: UUID,
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    context: tuple[Principal, Session] = Depends(_tenant_session_with_db),
+) -> DocumentRead:
+    principal, session = context
+    _require_scope(principal, "knowledge:write")
+    knowledge_base = session.scalar(
+        select(KnowledgeBase).where(
+            KnowledgeBase.id == knowledge_base_id,
+            KnowledgeBase.organization_id == principal.organization_id,
+        )
+    )
+    if knowledge_base is None:
+        raise HTTPException(status_code=404, detail="Knowledge base not found")
+    if principal.workspace_id is not None and knowledge_base.workspace_id != principal.workspace_id:
+        raise HTTPException(status_code=404, detail="Knowledge base not found")
+    filename = PurePath(file.filename or "").name
+    suffix = PurePath(filename).suffix.lower()
+    if not filename or len(filename) > 255 or suffix not in SUPPORTED_EXTENSIONS:
+        raise HTTPException(status_code=415, detail="Unsupported document type")
+    max_bytes = settings.max_upload_bytes
+    chunks: list[bytes] = []
+    total = 0
+    while block := await file.read(min(1024 * 1024, max_bytes + 1 - total)):
+        total += len(block)
+        if total > max_bytes:
+            raise HTTPException(
+                status_code=413, detail="Document exceeds the configured upload limit"
+            )
+        chunks.append(block)
+    data = b"".join(chunks)
+    if not data:
+        raise HTTPException(status_code=422, detail="Document is empty")
+    if suffix == ".pdf" and not data.startswith(b"%PDF-"):
+        raise HTTPException(status_code=415, detail="File content does not match PDF type")
+    if suffix in {".docx", ".xlsx"} and not data.startswith(b"PK"):
+        raise HTTPException(
+            status_code=415, detail="File content does not match Office document type"
+        )
+    checksum = hashlib.sha256(data).hexdigest()
+    existing = session.scalar(
+        select(Document).where(
+            Document.knowledge_base_id == knowledge_base_id,
+            Document.checksum == checksum,
+        )
+    )
+    if existing is not None:
+        return DocumentRead.model_validate(existing)
+    document_id = uuid4()
+    object_key = object_store.put(principal.organization_id, document_id, data)
+    suffix_mime = {
+        ".pdf": "application/pdf",
+        ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ".csv": "text/csv",
+        ".txt": "text/plain",
+        ".md": "text/markdown",
+        ".markdown": "text/markdown",
+    }
+    document = Document(
+        id=document_id,
+        organization_id=principal.organization_id,
+        knowledge_base_id=knowledge_base_id,
+        filename=filename,
+        content_type=suffix_mime[suffix],
+        checksum=checksum,
+        object_key=object_key,
+        status="queued",
+    )
+    session.add(document)
+    session.add(
+        AuditEvent(
+            organization_id=principal.organization_id,
+            workspace_id=knowledge_base.workspace_id,
+            actor_api_key_id=principal.api_key_id,
+            action="document.uploaded",
+            resource_type="document",
+            resource_id=document.id,
+            details={"filename": filename, "checksum": checksum},
+        )
+    )
+    try:
+        session.commit()
+    except Exception:
+        session.rollback()
+        object_store.delete(object_key)
+        raise
+    session.refresh(document)
+    background_tasks.add_task(
+        process_document, principal.api_key_id, _get_request_digest(session), document.id
+    )
+    return DocumentRead.model_validate(document)
+
+
+def _get_request_digest(session: Session) -> str:
+    digest = session.info.get("api_key_digest")
+    if not isinstance(digest, str):
+        raise RuntimeError("Authenticated database context is missing")
+    return digest
+
+
+@router.get("/knowledge-bases/{knowledge_base_id}/documents", response_model=list[DocumentRead])
+def list_documents(
+    knowledge_base_id: UUID,
+    context: tuple[Principal, Session] = Depends(_tenant_session_with_db),
+) -> list[DocumentRead]:
+    principal, session = context
+    _require_scope(principal, "knowledge:read")
+    rows = session.scalars(
+        select(Document)
+        .join(KnowledgeBase, KnowledgeBase.id == Document.knowledge_base_id)
+        .where(
+            Document.knowledge_base_id == knowledge_base_id,
+            Document.organization_id == principal.organization_id,
+            *(
+                [KnowledgeBase.workspace_id == principal.workspace_id]
+                if principal.workspace_id
+                else []
+            ),
+        )
+        .order_by(Document.created_at.desc())
+    )
+    return [DocumentRead.model_validate(row) for row in rows]
+
+
+@router.get("/documents/{document_id}", response_model=DocumentRead)
+def get_document(
+    document_id: UUID,
+    context: tuple[Principal, Session] = Depends(_tenant_session_with_db),
+) -> DocumentRead:
+    principal, session = context
+    _require_scope(principal, "knowledge:read")
+    document = session.get(Document, document_id)
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return DocumentRead.model_validate(document)
+
+
+@router.post("/documents/{document_id}/reindex", response_model=DocumentRead, status_code=202)
+def reindex_document(
+    document_id: UUID,
+    background_tasks: BackgroundTasks,
+    context: tuple[Principal, Session] = Depends(_tenant_session_with_db),
+) -> DocumentRead:
+    principal, session = context
+    _require_scope(principal, "knowledge:write")
+    document = session.get(Document, document_id)
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    document.status = "queued"
+    document.error_message = None
+    session.add(
+        AuditEvent(
+            organization_id=principal.organization_id,
+            workspace_id=session.scalar(
+                select(KnowledgeBase.workspace_id).where(
+                    KnowledgeBase.id == document.knowledge_base_id
+                )
+            ),
+            actor_api_key_id=principal.api_key_id,
+            action="document.reindex_requested",
+            resource_type="document",
+            resource_id=document.id,
+            details={},
+        )
+    )
+    session.commit()
+    session.refresh(document)
+    background_tasks.add_task(
+        process_document, principal.api_key_id, _get_request_digest(session), document.id
+    )
+    return DocumentRead.model_validate(document)
+
+
+@router.delete("/documents/{document_id}", status_code=204)
+def delete_document(
+    document_id: UUID,
+    context: tuple[Principal, Session] = Depends(_tenant_session_with_db),
+) -> None:
+    principal, session = context
+    _require_scope(principal, "knowledge:write")
+    document = session.get(Document, document_id)
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    object_key = document.object_key
+    workspace_id = session.scalar(
+        select(KnowledgeBase.workspace_id).where(KnowledgeBase.id == document.knowledge_base_id)
+    )
+    session.add(
+        AuditEvent(
+            organization_id=principal.organization_id,
+            workspace_id=workspace_id,
+            actor_api_key_id=principal.api_key_id,
+            action="document.deleted",
+            resource_type="document",
+            resource_id=document.id,
+            details={"filename": document.filename},
+        )
+    )
+    session.delete(document)
+    session.commit()
+    object_store.delete(object_key)
+
+
+@router.post("/retrieval/search", response_model=SearchResponse)
+def search_knowledge(
+    payload: SearchRequest,
+    context: tuple[Principal, Session] = Depends(_tenant_session_with_db),
+) -> SearchResponse:
+    principal, session = context
+    _require_scope(principal, "search:read")
+    if principal.workspace_id is not None:
+        allowed = set(
+            session.scalars(
+                select(KnowledgeBase.id).where(KnowledgeBase.workspace_id == principal.workspace_id)
+            )
+        )
+        if set(payload.knowledge_base_ids) - allowed:
+            raise HTTPException(status_code=404, detail="Knowledge base not found")
+    query_vector = func.plainto_tsquery("simple", payload.query)
+    rank = func.ts_rank_cd(func.to_tsvector("simple", DocumentChunk.content), query_vector)
+    query = (
+        select(DocumentChunk, Document, rank.label("score"))
+        .join(Document, Document.id == DocumentChunk.document_id)
+        .where(
+            Document.status == "completed",
+            func.to_tsvector("simple", DocumentChunk.content).op("@@")(query_vector),
+        )
+    )
+    if payload.knowledge_base_ids:
+        query = query.where(Document.knowledge_base_id.in_(payload.knowledge_base_ids))
+    rows = session.execute(query.order_by(rank.desc()).limit(payload.limit)).all()
+    return SearchResponse(
+        results=[
+            SearchResult(
+                document_id=document.id,
+                knowledge_base_id=document.knowledge_base_id,
+                filename=document.filename,
+                chunk_id=chunk.id,
+                chunk_index=chunk.chunk_index,
+                content=chunk.content,
+                score=float(score),
+            )
+            for chunk, document, score in cast(list[tuple[DocumentChunk, Document, float]], rows)
+        ]
+    )
 
 
 @router.post("/workspaces", response_model=WorkspaceRead, status_code=201)

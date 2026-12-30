@@ -21,12 +21,13 @@ Each milestone is issue-ready. Keep work in the modular monolith until a measure
 - **Tests required:** PostgreSQL runtime/bootstrap/test role tests, cross-tenant read/update/delete tests, key expiry/revocation/rotation, migration privilege tests, pool reuse and rollback tests, Redis rate-limit tests.
 - **Current evidence:** 14 PostgreSQL security tests passed locally on PostgreSQL 18. Docker is unavailable here, so the Compose PostgreSQL 16/pgvector and Redis run remains unverified. CI is configured to run it.
 
-## M2 — Knowledge and ingestion (planned)
+## M2 — Knowledge and ingestion (in progress)
 
 - **Objective:** ingest versioned PDF, DOCX, TXT, and Markdown safely.
 - **Tasks:** tenant-scoped storage, validation, extraction, normalization, chunking, configurable embeddings, retryable idempotent jobs, status and errors.
 - **Dependencies:** M1, object storage and worker decisions.
-- **Deliverables:** knowledge base, source, document, version, chunk, and embedding APIs/models.
+- **Deliverables:** knowledge-base CRUD, PDF/DOCX/TXT/Markdown/CSV/XLSX upload, extraction, chunking, status, reindex/delete, and tenant-scoped keyword search.
+- **Current implementation:** local object store and FastAPI background task; no durable queue, automatic retry, embedding, or document-version history yet.
 - **Acceptance:** duplicate requests are idempotent, failed stages are observable and retryable, stored paths carry tenant ownership.
 - **Tests required:** malicious files, parser limits, retry behavior, tenant path isolation, version history.
 
@@ -62,5 +63,6 @@ Each milestone is issue-ready. Keep work in the modular monolith until a measure
 1. Run the CI workflow with Docker to verify the pinned pgvector/PostgreSQL 16 image and Redis service.
 2. Add a production DBA runbook for role provisioning, credential rotation, and migration job deployment.
 3. Add membership administration and user authentication only after a clear identity lifecycle is designed.
-4. Complete the security milestone review, then implement knowledge bases and versioned document ingestion.
+4. Replace in-process document background tasks with durable retryable jobs and add document-version history.
+5. Add source bindings, semantic/hybrid retrieval, assistants, and model-provider adapters after the document slice is stable.
 

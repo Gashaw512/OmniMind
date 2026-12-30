@@ -16,6 +16,14 @@ All routes use `/v1`. FastAPI publishes OpenAPI at `/v1/openapi.json` and intera
 | GET | `/api-keys` | Bearer key + `api_keys:manage` | List key metadata without digests or secrets |
 | POST | `/api-keys/{id}/rotate` | Bearer key + `api_keys:manage` | Revoke and replace a key atomically |
 | DELETE | `/api-keys/{id}` | Bearer key + `api_keys:manage` | Revoke key |
+| POST | `/knowledge-bases` | Bearer key + `knowledge:write` | Create an organization/workspace knowledge base |
+| GET | `/knowledge-bases` | Bearer key + `knowledge:read` | List knowledge bases in the key's scope |
+| POST | `/knowledge-bases/{id}/documents` | Bearer key + `knowledge:write` | Upload a supported file; processing is queued |
+| GET | `/knowledge-bases/{id}/documents` | Bearer key + `knowledge:read` | List documents and processing states |
+| GET | `/documents/{id}` | Bearer key + `knowledge:read` | Read document processing state |
+| POST | `/documents/{id}/reindex` | Bearer key + `knowledge:write` | Re-extract and replace document chunks |
+| DELETE | `/documents/{id}` | Bearer key + `knowledge:write` | Remove document and indexed chunks |
+| POST | `/retrieval/search` | Bearer key + `search:read` | Search completed document chunks with PostgreSQL full-text search |
 
-Collections are currently small and unpaginated. Pagination is required as organization data expands.
+Collections are currently small and unpaginated. Search returns ranked evidence chunks with document IDs and filenames; it does not generate answers. Pagination is required as organization data expands. See [document ingestion](../knowledge-sources/documents.md) for file support and processing behavior.
 

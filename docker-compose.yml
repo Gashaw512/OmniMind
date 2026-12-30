@@ -52,7 +52,10 @@ services:
       OMNIMIND_BOOTSTRAP_API_KEY: ${OMNIMIND_BOOTSTRAP_API_KEY:?Set OMNIMIND_BOOTSTRAP_API_KEY in .env}
       OMNIMIND_API_KEY_PEPPER: ${OMNIMIND_API_KEY_PEPPER:?Set OMNIMIND_API_KEY_PEPPER in .env}
       OMNIMIND_REDIS_URL: redis://redis:6379/0
+      OMNIMIND_STORAGE_PATH: /var/lib/omnimind/objects
     ports: ["8000:8000"]
+    volumes:
+      - omnimind_files:/var/lib/omnimind/objects
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -66,4 +69,5 @@ services:
 
 volumes:
   postgres_data:
+  omnimind_files:
 

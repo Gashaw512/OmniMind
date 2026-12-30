@@ -2,6 +2,8 @@
 .local-pg-test
 .local-postgres
 .postgres-test
+.omnimind-data
+.tmp
 .venv
 __pycache__
 **/__pycache__

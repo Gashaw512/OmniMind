@@ -15,7 +15,15 @@ from packages.core.config import get_settings
 from packages.core.database import bind_api_key, clear_tenant
 from packages.core.rate_limit import limiter
 from packages.identity.api_keys import inspect_key, issue_key
-from packages.identity.models import ApiKey, AuditEvent, Membership, User, Workspace
+from packages.identity.models import (
+    ApiKey,
+    AuditEvent,
+    DocumentChunk,
+    KnowledgeBase,
+    Membership,
+    User,
+    Workspace,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -56,7 +64,15 @@ def _bootstrap_tenant(bootstrap_engine, *, expires_at=None) -> Tenant:
     material = issue_key(
         organization_id=organization_id,
         name="Integration owner",
-        scopes=["organizations:read", "workspaces:read", "workspaces:write", "api_keys:manage"],
+        scopes=[
+            "organizations:read",
+            "workspaces:read",
+            "workspaces:write",
+            "api_keys:manage",
+            "knowledge:read",
+            "knowledge:write",
+            "search:read",
+        ],
         expires_at=expires_at or datetime.now(UTC) + timedelta(days=60),
     )
     with Session(bootstrap_engine) as session:
@@ -471,6 +487,80 @@ def test_membership_and_workspace_identifiers_from_client_cannot_switch_tenant(
     )
     assert response.status_code == 201
     assert response.json()["organization_id"] == str(first.organization_id)
+
+
+def test_document_upload_background_index_search_and_delete(
+    tenants, runtime_engine, monkeypatch
+) -> None:
+    first, _, first_ws, _ = tenants
+
+    async def allow(_subject):
+        return True, 60
+
+    monkeypatch.setattr(limiter, "allow", allow)
+    client = TestClient(app)
+    auth = {"Authorization": f"Bearer {first.api_key}"}
+    created = client.post(
+        "/v1/knowledge-bases",
+        headers=auth,
+        json={"name": "Policies", "workspace_id": str(first_ws)},
+    )
+    assert created.status_code == 201, created.text
+    base_id = created.json()["id"]
+    uploaded = client.post(
+        f"/v1/knowledge-bases/{base_id}/documents",
+        headers=auth,
+        files={"file": ("refund-policy.txt", b"Refunds are available within thirty days.")},
+    )
+    assert uploaded.status_code == 202, uploaded.text
+    document = uploaded.json()
+    document = client.get(f"/v1/documents/{document['id']}", headers=auth).json()
+    assert document["status"] == "completed"
+    results = client.post(
+        "/v1/retrieval/search",
+        headers=auth,
+        json={"query": "refunds thirty days", "knowledge_base_ids": [base_id]},
+    )
+    assert results.status_code == 200, results.text
+    assert results.json()["results"][0]["document_id"] == document["id"]
+    assert "Refunds are available" in results.json()["results"][0]["content"]
+    assert client.delete(f"/v1/documents/{document['id']}", headers=auth).status_code == 204
+    assert (
+        client.post("/v1/retrieval/search", headers=auth, json={"query": "refunds"}).json()[
+            "results"
+        ]
+        == []
+    )
+    with Session(runtime_engine) as session:
+        bind_api_key(session, first.key_id, first.key_digest)
+        actions = session.scalars(
+            select(AuditEvent.action).where(
+                AuditEvent.resource_id.in_([uuid.UUID(base_id), uuid.UUID(document["id"])])
+            )
+        ).all()
+        assert {"knowledge_base.created", "document.uploaded", "document.deleted"} <= set(actions)
+        clear_tenant(session)
+
+
+def test_knowledge_base_and_chunks_are_rls_scoped(runtime_engine, tenants) -> None:
+    first, second, first_ws, _ = tenants
+    base_id = uuid.uuid4()
+    with Session(runtime_engine) as session:
+        bind_api_key(session, first.key_id, first.key_digest)
+        base = KnowledgeBase(
+            id=base_id,
+            organization_id=first.organization_id,
+            workspace_id=first_ws,
+            name="Tenant A knowledge",
+        )
+        session.add(base)
+        session.commit()
+        clear_tenant(session)
+    with Session(runtime_engine) as session:
+        bind_api_key(session, second.key_id, second.key_digest)
+        assert session.get(KnowledgeBase, base_id) is None
+        assert session.scalars(select(DocumentChunk)).all() == []
+        clear_tenant(session)
 
 
 def test_error_responses_include_request_correlation_id(monkeypatch) -> None:

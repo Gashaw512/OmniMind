@@ -14,6 +14,9 @@ ALLOWED_SCOPES = frozenset(
         "workspaces:read",
         "workspaces:write",
         "api_keys:manage",
+        "knowledge:read",
+        "knowledge:write",
+        "search:read",
     }
 )
 
