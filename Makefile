@@ -1,4 +1,4 @@
-.PHONY: install up down migrate api test lint format typecheck
+.PHONY: install up down migrate api test lint format typecheck labels-sync
 
 install:
 	python -m pip install -e ".[dev]"
@@ -26,4 +26,7 @@ format:
 
 typecheck:
 	mypy apps packages
+
+labels-sync:
+	python scripts/sync_github_labels.py
 

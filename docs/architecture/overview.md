@@ -1,15 +1,19 @@
 # Architecture overview
 
-OmniMind starts as a modular monolith. The API owns HTTP concerns; identity and tenancy own organization-level resources; core owns settings and database lifecycle. Internal interfaces will isolate ingestion, retrieval, intelligence, and provider adapters when those capabilities are added.
+OmniMind is a modular monolith. The API owns HTTP concerns; identity and tenancy own organization-level resources; core owns settings, database lifecycle, and rate limiting; knowledge owns document extraction and object storage. The current retrieval path is PostgreSQL full-text search. Assistant runtime, model gateway, generalized connectors, and SDKs are not implemented.
 
 ```mermaid
 flowchart TB
   Client --> API[FastAPI /v1]
   API --> Identity[Identity and tenancy package]
   Identity --> DB[(PostgreSQL)]
-  API -. future .-> Retrieval[Retrieval interface]
-  Retrieval -. future .-> Gateway[Provider-independent model gateway]
+  API --> Knowledge[Knowledge base and document API]
+  Knowledge --> Store[Local development object store]
+  Knowledge --> DB
+  API --> Retrieval[PostgreSQL full-text search]
+  Retrieval --> DB
+  API -. planned .-> Gateway[Provider-independent model gateway]
 ```
 
-The current implementation includes only the identity and workspace vertical slice. PostgreSQL is the intended source of truth; Redis, object storage, workers, and model providers are future implementation milestones.
+PostgreSQL is the source of truth for metadata, tenant scope, and search. Redis currently backs API request limiting. Document content uses a local filesystem adapter in development. Ingestion runs as an in-process FastAPI background task and is not durable across API restarts.
 

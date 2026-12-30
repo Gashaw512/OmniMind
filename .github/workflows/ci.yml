@@ -2,6 +2,8 @@ name: CI
 on:
   push:
   pull_request:
+permissions:
+  contents: read
 jobs:
   python-and-postgres:
     runs-on: ubuntu-latest
@@ -22,8 +24,8 @@ jobs:
       OMNIMIND_BOOTSTRAP_API_KEY: ci-test-only-bootstrap-secret-123456
       OMNIMIND_REDIS_URL: redis://localhost:6379/0
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip

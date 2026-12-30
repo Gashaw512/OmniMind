@@ -1,11 +1,13 @@
 # OmniMind
 
-**One platform. Any organization. Any knowledge domain. Any application.**
+**Open intelligence infrastructure for developers.**
+
+*One platform. Any organization. Any knowledge. Any AI.*
 
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB.svg)](https://www.python.org/)
 [![Version](https://img.shields.io/badge/version-0.1.0-informational.svg)](CHANGELOG.md)
-[![CI](https://github.com/omnimind/omnimind/actions/workflows/ci.yml/badge.svg)](https://github.com/omnimind/omnimind/actions)
+[![CI](https://github.com/Gashaw512/OmniMind/actions/workflows/ci.yml/badge.svg)](https://github.com/Gashaw512/OmniMind/actions)
 
 OmniMind gives organization applications a tenant-isolated API for their own knowledge. The current product slice supports organization/workspace management, scoped API keys, knowledge bases, document upload, extraction, chunking, processing status, and PostgreSQL keyword search with source provenance.
 
@@ -85,6 +87,10 @@ RLS derives tenant context from the authenticated API key. Search results only i
 - [Security review](docs/security/TENANCY_SECURITY_REVIEW.md)
 - [Roadmap](docs/roadmap/ROADMAP.md)
 - [Contributing](CONTRIBUTING.md)
+- [Project status](docs/project-assessment/PROJECT_STATUS.md)
+- [Competitive analysis](docs/strategy/COMPETITIVE_ANALYSIS.md)
+- [Community support](SUPPORT.md)
+- [Code of conduct](CODE_OF_CONDUCT.md) · [Governance](GOVERNANCE.md)
 
 ## Development
 

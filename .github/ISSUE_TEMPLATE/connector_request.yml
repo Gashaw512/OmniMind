@@ -1,0 +1,31 @@
+name: Connector proposal
+description: Propose a knowledge source integration
+title: "[Connector]: "
+body:
+  - type: input
+    id: system
+    attributes:
+      label: Source system
+      placeholder: "Example: SharePoint Online"
+    validations:
+      required: true
+  - type: textarea
+    id: use_case
+    attributes:
+      label: User problem and intended data
+    validations:
+      required: true
+  - type: textarea
+    id: auth
+    attributes:
+      label: Authentication and permission model
+      description: Explain source-side access controls, secret handling, and whether user-level permissions matter.
+    validations:
+      required: true
+  - type: textarea
+    id: sync
+    attributes:
+      label: Sync and change behavior
+      description: Describe incremental updates, deletions, rate limits, and expected data volume.
+    validations:
+      required: true

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
-- Established the initial FastAPI, SQLAlchemy, Alembic, PostgreSQL, and tenant identity foundation.
-- Added organization bootstrap, organization-scoped API keys, workspace APIs, and initial RLS policies.
+- Added organization and workspace APIs with PostgreSQL RLS, scoped API keys, and separated database roles.
+- Added knowledge bases, supported document uploads, extraction, chunking, processing status, reindex/delete, and keyword search.
+- Added contributor guidance, security checks, release packaging, and GitHub issue/discussion templates.
 

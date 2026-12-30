@@ -1,0 +1,17 @@
+title: Idea
+body:
+  - type: markdown
+    attributes:
+      value: Start with the developer problem and the smallest useful outcome. Product ideas are discussion, not commitments.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to build or integrate?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+    validations:
+      required: true

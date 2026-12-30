@@ -1,0 +1,24 @@
+name: Feature request
+description: Propose a user problem and a small product change
+title: "[Feature]: "
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and where does the current API get in your way?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Desired outcome
+      description: Describe the smallest useful behavior, not only a proposed implementation.
+    validations:
+      required: true
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Security, tenancy, and deployment considerations
+    validations:
+      required: false

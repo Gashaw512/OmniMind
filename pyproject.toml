@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "omnimind"
 version = "0.1.0"
-description = "API-first enterprise intelligence infrastructure"
+description = "Open intelligence infrastructure for developers"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { file = "LICENSE" }

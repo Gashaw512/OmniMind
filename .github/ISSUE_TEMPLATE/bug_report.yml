@@ -1,0 +1,43 @@
+name: Bug report
+description: Report a reproducible problem in OmniMind
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: Do not include API keys, database URLs, customer documents, or personal data.
+  - type: input
+    id: version
+    attributes:
+      label: OmniMind revision or version
+      placeholder: commit SHA or release tag
+    validations:
+      required: true
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Deployment
+      options:
+        - Docker Compose
+        - Local Python
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior and safe error output
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Include sanitized requests and relevant logs. Redact credentials and tenant data.
+    validations:
+      required: true

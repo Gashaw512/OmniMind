@@ -1,0 +1,21 @@
+title: Show and tell
+body:
+  - type: input
+    id: project
+    attributes:
+      label: Project or integration
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you build with OmniMind?
+      description: Do not include credentials or private customer data.
+    validations:
+      required: true
+  - type: textarea
+    id: feedback
+    attributes:
+      label: What worked, and what was difficult?
+    validations:
+      required: true
