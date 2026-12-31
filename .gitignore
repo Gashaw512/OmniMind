@@ -15,6 +15,7 @@ pytest-cache-files-*/
 *.egg-info/
 dist/
 build/
+site/
 .coverage
 htmlcov/
 coverage.xml

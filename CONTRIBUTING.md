@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping make OmniMind easier to integrate and operate. Start with the [project status](docs/project-assessment/PROJECT_STATUS.md), [roadmap](docs/roadmap/ROADMAP.md), and [governance](GOVERNANCE.md) before taking on a large feature.
+Thanks for helping make OmniMind easier to integrate and operate. Start with the [project status](docs/project/status.md), [roadmap](docs/project/roadmap.md), and [governance](GOVERNANCE.md) before taking on a large feature.
 
 ## Local workflow
 
