@@ -1,19 +1,17 @@
 # Testing
 
-The tenancy and worker security tests require real PostgreSQL roles and RLS. They do not use SQLite. Compose creates `omnimind_test`; configure runtime, bootstrap, test, worker, and migration URLs for that database, run `alembic upgrade head` as the migration role, and then run:
+The suite uses pytest. PostgreSQL tenancy, RLS, database-role, version, and worker tests require a real PostgreSQL database migrated to the current Alembic head with the OmniMind roles. SQLite is not a substitute. Follow [development setup](setup.md) for environment loading and commands targeting `omnimind_test`.
 
-```bash
-pytest
-```
-
-CI waits for PostgreSQL with pgvector and Redis to become healthy, migrates as `omnimind_migrator`, and executes integration tests through runtime/bootstrap/test/worker roles. Required URLs missing in CI fail the tests; Redis readiness is not allowed to silently skip there. Tests cover tenant row and search isolation, worker leases and RLS, role privileges, protected bootstrap, API-key expiry/revocation/rotation/scopes, composite foreign keys, pool reuse, and rollback behavior.
-
-The Redis-backed rate-limit test skips locally if Redis is unreachable and fails in CI. In non-development API environments, Redis failure returns 503 instead of disabling request admission. Use these checks for local code validation:
+## Checks
 
 ```bash
 ruff format --check .
 ruff check .
 mypy apps packages
 pytest
+python -m pip check
 ```
 
+The PostgreSQL tests verify organization/workspace and search isolation, API-key lifecycle, runtime/bootstrap/test/worker role boundaries, composite foreign keys, transaction-local context, pool reuse and rollback, uploads, version publication, and worker lease recovery. CI provisions PostgreSQL 16 with the pgvector image and Redis, runs migrations as `omnimind_migrator`, then runs the suite. CI test setup fails if required database URLs are missing.
+
+The Redis rate-limit test skips locally when Redis is unreachable; it fails in CI. A local PostgreSQL 18.1 run of the complete current suite reported **25 passed, 1 Redis-dependent skip**. That does not verify the PostgreSQL 16 Compose image or a remote Actions run.

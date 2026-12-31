@@ -9,20 +9,19 @@
 [![Release](https://img.shields.io/badge/status-pre--release-informational.svg)](CHANGELOG.md)
 [![CI](https://github.com/Gashaw512/OmniMind/actions/workflows/ci.yml/badge.svg)](https://github.com/Gashaw512/OmniMind/actions)
 
-OmniMind gives organization applications a tenant-isolated API for their own knowledge. The current product slice supports organization/workspace management, scoped API keys, knowledge bases, document upload, extraction, chunking, processing status, and PostgreSQL keyword search with source provenance.
+OmniMind gives existing applications an API for organization-owned knowledge. The implemented slice covers organization and workspace boundaries, scoped API keys, document ingestion, durable processing, and PostgreSQL keyword search with source provenance.
 
 Teams otherwise repeat the work of storing, extracting, authorizing, and searching private content inside each application. OmniMind is intended to give existing applications a shared HTTP boundary for that work while leaving their identity, business rules, and user experience in place. Today it covers the identity and first document-search steps; model-backed answers and external sources remain future work.
 
 ## Product status
 
-| Available now | In progress or planned |
+| State | Capabilities |
 | --- | --- |
-| PostgreSQL tenant isolation and scoped API keys | Durable/retryable ingestion workers and object storage adapters |
-| Knowledge bases and PDF, DOCX, TXT, Markdown, CSV, XLSX upload | Website and read-only database connectors |
-| PostgreSQL job queue, retrying worker, immutable document versions, keyword retrieval | Semantic/hybrid retrieval, assistants, model gateway, grounded chat |
-| OpenAPI, Docker Compose configuration | Python/TypeScript SDKs and chat widget |
+| Implemented; PostgreSQL 18 integration-tested | Organization/workspace tenancy, scoped and expiring API keys, RLS, knowledge bases, versioned document uploads, PostgreSQL-backed worker jobs, keyword search, OpenAPI |
+| Configured; deployment verification pending | Docker Compose stack on PostgreSQL 16 and Redis; the local integration run used PostgreSQL 18 and skipped the Redis-specific test |
+| Planned | End-user and resource-level authorization context, connectors, semantic/hybrid retrieval, assistants, model gateway, SDKs |
 
-The package metadata is `0.1.0`, but this checkout has no release tag; treat the project as pre-release. Ingestion jobs are committed to PostgreSQL with the document version and processed by a separate worker; Docker verification remains pending. See the [roadmap](docs/roadmap/ROADMAP.md) for milestone state and [security review](docs/security/TENANCY_SECURITY_REVIEW.md) for verification evidence.
+The package metadata is `0.1.0`, but this checkout has no release tag; treat the project as pre-release. See the [roadmap](docs/roadmap/ROADMAP.md) for milestone state and [security review](docs/security/TENANCY_SECURITY_REVIEW.md) for verification limits.
 
 ## Architecture
 
@@ -43,22 +42,11 @@ Requirements: Python 3.12+ and Docker Compose.
 
 ```bash
 cp .env.example .env
-# Replace role passwords, OMNIMIND_BOOTSTRAP_API_KEY, and OMNIMIND_API_KEY_PEPPER.
-docker compose up --build -d
+# Set distinct local passwords, a bootstrap key, and an API-key pepper in .env.
+docker compose up --build --wait -d
 ```
 
-OpenAPI is available at `http://localhost:8000/v1/docs`. See the [installation guide](docs/getting-started/installation.md) and [first document quickstart](docs/getting-started/quickstart.md) for organization bootstrap, API key setup, upload, and search.
-
-```bash
-curl -X POST http://localhost:8000/v1/knowledge-bases \
-  -H "Authorization: Bearer $OMNIMIND_API_KEY" \
-  -H 'Content-Type: application/json' \
-  -d '{"name":"Company policies"}'
-
-curl -X POST http://localhost:8000/v1/knowledge-bases/KB_ID/documents \
-  -H "Authorization: Bearer $OMNIMIND_API_KEY" \
-  -F 'file=@refund-policy.pdf'
-```
+OpenAPI is available at `http://localhost:8000/v1/docs`. Follow the [end-to-end quickstart](docs/getting-started/quickstart.md) to bootstrap an organization, create a scoped key, upload a sample policy, wait for the worker, and search it.
 
 ## How it works
 
@@ -82,7 +70,7 @@ sequenceDiagram
   API-->>Client: Ranked text chunks with document IDs
 ```
 
-RLS derives API tenant context from the authenticated API key and worker context from the organization on a claimed job. Search returns chunks from the successfully published document version. The current retrieval strategy is PostgreSQL full-text search; answers, embeddings, and assistant chat are not implemented yet.
+API scopes are checked before route operations, and forced RLS restricts records by organization and optional workspace before retrieval results are returned. Search returns chunks from the successfully published document version. The current API does not accept end-user identity or document ACL context: callers must keep their own user authorization in their backend, and must not treat an organization-wide key as proof of an end user's access. Embeddings, assistant chat, and generated citations are not implemented.
 
 ## Stack and repository
 
@@ -91,9 +79,9 @@ RLS derives API tenant context from the authenticated API key and worker context
 | API and schemas | Python 3.12+, FastAPI, Pydantic |
 | Metadata and access control | PostgreSQL, SQLAlchemy 2, Alembic, forced RLS |
 | Request admission | Redis-backed rate limiting |
-| Document processing | PDF, DOCX, TXT, Markdown, CSV, XLSX extraction and chunking |
+| Document processing | PDF, DOCX, TXT, Markdown, CSV, XLSX extraction and chunking; PostgreSQL-backed retries and immutable uploaded versions |
 | Search | PostgreSQL full-text search with a GIN index |
-| Local deployment | Docker Compose; PostgreSQL, Redis, API, worker and a shared persistent file volume |
+| Local deployment | Docker Compose configures PostgreSQL 16, Redis, API, worker and a shared persistent file volume; full Compose verification remains pending |
 
 ```text
 apps/api/                 REST API and request handling
@@ -105,7 +93,7 @@ tests/                    Unit and PostgreSQL integration tests
 docs/                     API, architecture, deployment, security, community
 ```
 
-The worker is a separate process inside the modular monolith; there is no frontend. Connectors, SDKs, and model providers are not present in the repository.
+The worker is a separate process inside the modular monolith; there is no frontend. The local filesystem store is the only object-store adapter. Connectors, SDKs, and model providers are not present in the repository.
 
 ## Security and self-hosting
 

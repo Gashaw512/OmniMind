@@ -5,7 +5,7 @@
 Copy `.env.example` to `.env`, replace all development passwords, set a bootstrap API credential, and generate a separate `OMNIMIND_API_KEY_PEPPER` with at least 32 random bytes. Then:
 
 ```bash
-docker compose up --build -d
+docker compose up --build --wait -d
 ```
 
 The stack starts:
@@ -32,15 +32,7 @@ The Compose initializer also creates a dedicated `omnimind_test` database and th
 docker compose up -d postgres redis
 ```
 
-Set the `OMNIMIND_TEST_DATABASE_URL`, `OMNIMIND_TEST_BOOTSTRAP_DATABASE_URL`, `OMNIMIND_TEST_ROLE_DATABASE_URL`, and `OMNIMIND_TEST_WORKER_DATABASE_URL` variables from `.env`. Apply the migration using the migration-role URL pointed at the test database. For PowerShell:
-
-```powershell
-$env:OMNIMIND_MIGRATION_DATABASE_URL = "postgresql+psycopg://omnimind_migrator:$env:OMNIMIND_MIGRATION_PASSWORD@localhost:5432/omnimind_test"
-alembic upgrade head
-pytest
-```
-
-The test URL must use `omnimind_runtime`; bootstrap fixtures use `omnimind_bootstrap`; role assertions and worker tests connect separately as `omnimind_test` and `omnimind_worker`. CI fails if required database URLs or Redis readiness are missing. Local PostgreSQL tests report explicit skips when configuration is absent. SQLite does not validate RLS.
+Load the test URLs from `.env`, point the migration URL at `omnimind_test`, and switch the API and bootstrap URLs to their test counterparts before running pytest. The complete Bash and PowerShell commands are in [development setup](../development/setup.md). The test URL must use `omnimind_runtime`; bootstrap fixtures use `omnimind_bootstrap`; role assertions and worker tests connect separately as `omnimind_test` and `omnimind_worker`. CI fails if required database URLs or Redis readiness are missing. Local PostgreSQL tests report explicit skips when configuration is absent. SQLite does not validate RLS.
 
 CI performs these steps with the same Compose PostgreSQL/pgvector and Redis services. This working session did not have Docker available, so the PostgreSQL 16 Compose image and full stack have not been verified locally. Run `docker compose up --build --wait -d`, then `pytest`, to verify the deployment on a machine with Docker; the API and worker share the named object-storage volume.
 

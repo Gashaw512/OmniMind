@@ -4,6 +4,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -812,3 +813,56 @@ def test_worker_reclaims_expired_lease_and_versions_reject_identity_updates(
             session.commit()
         session.rollback()
         clear_tenant(session)
+
+
+def test_quickstart_sample_upload_and_search(tenants, worker_engine, monkeypatch) -> None:
+    first, _, first_ws, _ = tenants
+
+    async def allow(_subject):
+        return True, 60
+
+    monkeypatch.setattr(limiter, "allow", allow)
+    client = TestClient(app)
+    auth = {"Authorization": f"Bearer {first.api_key}"}
+    base = client.post(
+        "/v1/knowledge-bases",
+        headers=auth,
+        json={"name": "Quickstart sample", "workspace_id": str(first_ws)},
+    )
+    assert base.status_code == 201, base.text
+    sample = Path("examples/refund-policy.md").read_bytes()
+    uploaded = client.post(
+        f"/v1/knowledge-bases/{base.json()['id']}/documents",
+        headers=auth,
+        files={"file": ("refund-policy.md", sample)},
+    )
+    assert uploaded.status_code == 202, uploaded.text
+    document_id = uuid.UUID(uploaded.json()["id"])
+
+    worker_id = f"quickstart-worker-{uuid.uuid4()}"
+    worker_factory = sessionmaker(bind=worker_engine, expire_on_commit=False)
+    for _ in range(50):
+        claimed = claim_job(worker_engine, worker_id, 300)
+        if claimed is None:
+            time.sleep(0.1)
+            continue
+        process_job(worker_factory, claimed, worker_id)
+        if claimed.document_id == document_id:
+            break
+    else:
+        pytest.fail("Worker did not claim the quickstart sample document")
+
+    response = client.post(
+        "/v1/retrieval/search",
+        headers=auth,
+        json={
+            "query": "refund request 30 calendar days",
+            "knowledge_base_ids": [base.json()["id"]],
+            "limit": 5,
+        },
+    )
+    assert response.status_code == 200, response.text
+    result = response.json()["results"][0]
+    assert result["document_id"] == str(document_id)
+    assert result["filename"] == "refund-policy.md"
+    assert "30 calendar days" in result["content"]

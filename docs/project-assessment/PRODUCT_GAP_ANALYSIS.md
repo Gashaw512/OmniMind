@@ -6,7 +6,7 @@ The best first audience is **backend and platform engineers adding organization-
 
 ## Pain and current value
 
-Teams repeatedly build upload handling, tenant boundaries, chunking, retrieval, credentials, and source display in each product. OmniMind has started to centralize those tasks behind a tenant-aware REST API. Today it can save a developer the first document-storage/extraction/chunk/search implementation. It does not yet save them from choosing or integrating embedding and chat providers, building conversation flows, syncing sources, or operating reliable background work.
+Teams repeatedly build upload handling, tenant boundaries, chunking, retrieval, credentials, and source display in each product. OmniMind centralizes an initial slice behind a tenant-aware REST API: versioned document storage, extraction, durable worker processing, and keyword search. It does not yet provide semantic retrieval, source synchronization, chat providers, or per-user document access rules.
 
 ## Why choose OmniMind today?
 
@@ -22,9 +22,9 @@ There is not yet enough implemented product to make a strong general recommendat
 
 ## Initial product wedge
 
-Build **permission-aware knowledge retrieval for existing applications**. A developer should connect a document collection, observe ingestion, run representative retrieval queries, bind only approved knowledge to a configured assistant, and receive answers with citations through HTTP. Do the first version with one tenancy model, one database, a small number of high-quality ingestion paths, one provider-neutral model interface, and public tests that prove the access boundary.
+Build **permission-aware knowledge retrieval for existing applications**. Today OmniMind enforces API-key scopes and organization/workspace boundaries. The next missing boundary is a trusted way for an existing application's identity and authorization system to constrain a user's retrieval. A developer should be able to ingest documents, test queries, and eventually receive answers with citations without replacing the host identity provider. The trusted permission check must exist before adding model-backed responses.
 
-The current upload-plus-keyword-search slice is a useful first step, not yet the full wedge. It must gain durable/retryable ingestion, source versioning, semantic/hybrid search, retrieval evaluation, assistant configuration, and grounded answer tests before marketing “enterprise intelligence” as a usable platform.
+The current versioned upload-plus-keyword-search slice is a useful first step, not the full wedge. The major gaps are trusted end-user authorization context, pagination/evaluation, production object storage, semantic/hybrid retrieval, assistants, and grounded-answer tests. Current API-key organization/workspace isolation must not be presented as user-level permission awareness.
 
 ## Adoption and retention
 

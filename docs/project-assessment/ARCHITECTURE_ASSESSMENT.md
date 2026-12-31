@@ -2,40 +2,39 @@
 
 ## Current design
 
-The repository is a single Python monorepo and a modular monolith: FastAPI, SQLAlchemy 2, Alembic, PostgreSQL, Redis, and a local development file store. One API process handles HTTP and in-process document jobs. Migrations run with a distinct database role. This is an appropriate starting point for a small team; extracting services now would add deployment and consistency costs without a measured scaling need.
+OmniMind is a Python monorepo and modular monolith. FastAPI handles HTTP; `packages/core` owns configuration and SQLAlchemy transaction context; `packages/identity` owns tenant and knowledge models; `packages/knowledge` handles file validation/extraction/chunking and local storage; `apps/worker` runs durable ingestion jobs. PostgreSQL owns tenant policy, document versions, jobs, and keyword search. Redis backs request rate limiting.
 
-Tenant context is bound transaction-locally from a verified API-key ID and HMAC digest. Forced RLS is configured for current tenant tables, while composite foreign keys prevent cross-tenant relationships. The knowledge migration applies RLS to knowledge bases, documents, and chunks. The currently observed PostgreSQL suite exercises RLS and the new upload/search path.
+The worker is independently runnable but shares the app's migrations, database, and package code. That is a practical process split for background work without introducing another service or queue dependency.
 
 ## Strengths
 
-- Public HTTP API is the product boundary; no frontend is required to use it.
-- PostgreSQL owns tenant policy and metadata, avoiding app-only tenant filters.
-- Runtime, bootstrap, migration, and test roles are separated.
-- API key secrets are high entropy, HMAC-protected at rest, scoped, expiring, revocable, and rotatable.
-- Knowledge models use organization ownership and database constraints.
-- Search returns the underlying evidence chunk and document ID rather than claiming to produce an answer.
-- The new extraction dependencies are confined to supported document formats; no agent framework is in the core path.
+- The public boundary is a versioned REST API, independent of a frontend.
+- Tenant context is verified against an API key and bound transaction-locally.
+- Forced PostgreSQL RLS and composite foreign keys back up application checks.
+- Runtime, bootstrap, migration, test, and worker roles are separate.
+- Document versions and ingestion jobs are persistent; chunks refer to a specific version.
+- Search returns the evidence text and source identifiers rather than claiming to generate answers.
+- The core pipeline does not depend on an agent framework or a single model vendor.
 
-## Architecture gaps and risks
+## Current boundaries and gaps
 
-1. **The API router owns too much.** Authentication, persistence, storage, and job coordination are in `apps/api/routes.py`. Extract a small `KnowledgeService`/ingestion boundary when adding a durable worker, not as a broad rewrite now.
-2. **Jobs are not durable.** `BackgroundTasks` runs in the API process; restart or deployment can lose queued work. Introduce a job table and worker only when it is a complete vertical slice with idempotency, retry state, and a local test path. Redis/Celery is not automatically the answer; a PostgreSQL outbox/queue may reduce infrastructure at this stage.
-3. **File storage is not production object storage.** Local file paths are organization-prefixed, but object encryption, S3/MinIO support, cleanup reconciliation, backups, and retention are absent.
-4. **The document model is not versioned.** A checksum prevents exact duplicate bytes in one knowledge base, but there is no `DocumentVersion` history or source-sync record.
-5. **Retrieval is only lexical.** A full-text GIN index is present; embedding generation, vector dimension/model isolation, semantic retrieval, hybrid fusion, reranking, and relevance evaluation are absent. The pgvector image does not mean pgvector is used by the code.
-6. **Provider and assistant boundaries do not exist yet.** Avoid choosing LangGraph until there is stateful orchestration that needs it. A small interface around chat/embedding providers is sufficient for the first model-backed assistant.
-7. **API contracts are small and unpaginated.** Add cursor pagination before collections become operationally large. Add idempotency keys for uploads and source sync when durable jobs are available.
-8. **Observability is basic.** Logs carry request IDs and rate limiting is present, but there are no metrics, traces, ingestion duration/error dashboards, or operational SLOs.
-9. **Identity is API-key based.** User rows and memberships are created at bootstrap, but there is no user sign-in, membership administration, or end-user authorization context from an integrating application.
+1. **Authorization is key-level, not end-user-level.** API scopes and organization/workspace RLS are implemented. User sessions, groups, and document ACLs are not. The public direction should preserve existing host identity and accept only verified server-to-server context in a future policy boundary.
+2. **Storage is local filesystem only.** The API and worker need the same durable path. S3-compatible storage, object encryption, reconciliation, and retention are not implemented.
+3. **Retrieval is keyword-only.** There are no embeddings, vector schema, hybrid ranking, reranking, evaluation corpus, or generated citations.
+4. **There is no assistant/model runtime.** Assistant bindings, provider adapters, grounded generation, and abstention must follow authorized retrieval, not precede it.
+5. **Collection APIs are unpaginated.** Cursor pagination should precede large organization datasets.
+6. **Operational visibility is basic.** There are health/readiness checks and structured request logs, but no metrics, traces, or SLOs.
+7. **Deployment evidence is incomplete.** PostgreSQL integration tests passed locally on 18.1; the exact Compose PostgreSQL 16/pgvector and Redis configuration still needs a successful CI run.
 
 ## Repository boundaries
 
-Keep the monorepo. Current modules share the same migration history, tenancy policy, API contracts, and release cadence. Put Python and TypeScript SDKs in `sdks/python` and `sdks/typescript` if/when implemented, and keep examples under `examples/`. Extract a connector into a separate repository only after it has an independent maintainer, stable interface, and release lifecycle. Do not create empty package directories for planned modules.
+Keep the monorepo. Modules currently share migrations, tenancy rules, and release cadence. Add SDKs under `sdks/` only when their API contract is stable; keep runnable examples in `examples/`. Extract a connector only when it has independent maintainers, dependencies, release needs, and a stable integration contract.
 
-## Immediate engineering advice
+## Recommended sequence
 
-- Fix docs when they drift from code; this assessment corrected the stale architecture overview and module table.
-- Add fixtures for real PDF/DOCX text extraction and malformed-file cases.
-- Promote test setup to a one-command documented path, then observe CI on the pinned PostgreSQL image.
-- Before semantic search, define an embedding profile (provider, model, dimension, normalization) and enforce index compatibility in the schema.
-- Before model-backed chat, test authorization-before-context, unbound knowledge-base denial, prompt-injection containment, and citations that exactly map to returned retrieval evidence.
+1. Verify the current Compose/CI path against PostgreSQL 16 and Redis.
+2. Design and test trusted host authorization context before user-specific retrieval.
+3. Add pagination and evaluation around keyword retrieval.
+4. Add a durable object-storage adapter.
+5. Build one source connector with explicit permission and deletion semantics.
+6. Add semantic retrieval, assistants, and model adapters after the authorization-before-context boundary is proven.

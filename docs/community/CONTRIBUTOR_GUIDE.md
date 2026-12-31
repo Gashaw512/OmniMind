@@ -14,6 +14,8 @@ Good early contributions include:
 - Documentation fixes tied to behavior in the code.
 - Small source connector proposals that include authentication, permissions, incremental sync, deletion, rate limits, and secret handling.
 
+See the [issue-ready backlog](ISSUE_BACKLOG.md) for scoped starter contributions and larger engineering proposals.
+
 ## Set up and verify
 
 Follow [development setup](../development/setup.md). The short workflow is:

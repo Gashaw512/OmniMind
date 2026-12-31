@@ -2,7 +2,7 @@
 
 **Review scope:** API authentication, PostgreSQL ownership and privileges, RLS policy behavior, transaction context, tenant foreign keys, API-key lifecycle, and the local/CI database setup.
 
-**Current disposition:** remediation is implemented for the findings below. PostgreSQL controls and API-key lifecycle have targeted integration coverage. The suite passed against a local PostgreSQL 18 server using the same role bootstrap SQL and migration policies. The Redis-specific test skipped because Redis was unavailable. The Docker Compose PostgreSQL 16 image and Redis service could not be run in this environment because Docker is unavailable; that environment-specific run remains outstanding.
+**Current disposition:** remediation is implemented for the findings below. PostgreSQL controls and API-key lifecycle have targeted integration coverage. The complete suite passed against an isolated PostgreSQL 18.1 cluster using the repository's role bootstrap SQL and migrations: 25 passed, 1 Redis-dependent test skipped. The Docker Compose PostgreSQL 16 image and Redis service have not yet been verified together.
 
 ## Findings
 
@@ -54,7 +54,7 @@
 - **Severity:** Medium
 - **Evidence:** the previous API test used SQLite, which does not implement PostgreSQL RLS, role ownership, transaction-local custom settings, or PostgreSQL composite-constraint behavior.
 - **Remediation:** SQLite tenancy assertions were removed. `tests/integration/test_postgres_security.py` exercises the actual runtime role against PostgreSQL. Compose provisions separate roles and an isolated `omnimind_test` database; CI starts PostgreSQL and Redis, applies Alembic as the migration role, then runs the PostgreSQL suite as runtime/bootstrap/test principals.
-- **Verification:** 14 PostgreSQL tests passed locally on PostgreSQL 18 using the same role setup SQL and migrations. One Redis-specific test is separately skipped when Redis is unavailable. The Docker image run still needs CI or a Docker-enabled environment.
+- **Verification:** the complete suite passed locally on PostgreSQL 18.1 with runtime, bootstrap, test, worker, and migration roles. The Redis test skips when Redis is unavailable. The Docker image run still needs CI or a Docker-enabled environment.
 
 ### OMNI-SEC-008 — Errors, correlation, readiness, and admission controls were missing
 
@@ -74,7 +74,8 @@
 | Tenant context is transaction-local and credential-derived | Implemented | Pool, rollback, nested transaction tests passed |
 | Composite tenant foreign keys | Implemented | Cross-tenant relationship tests passed |
 | API-key HMAC, expiry, revoke, rotation, scopes, audit | Implemented | Lifecycle API tests passed |
-| Redis-backed rate limiting | Implemented | Docker/Redis integration test configured; local Redis not run |
+| PostgreSQL-backed job creation and worker publishing grants | Implemented | Upload and worker tests passed with restricted role grants |
+| Redis-backed rate limiting | Implemented | Docker/Redis integration test configured; one local test skipped because Redis was unavailable |
 | PostgreSQL 16 pgvector Compose image | Configured | Not executed here; Docker is unavailable |
 
 ## Residual risks and operational requirements
@@ -84,5 +85,6 @@
 - Do not enable SQL parameter logging for API authentication statements. The HMAC digest is not the original secret, but is a credential-equivalent proof for the database authentication function.
 - The local PostgreSQL test used PostgreSQL 18, while Compose pins PostgreSQL 16. CI is configured to run the same migrations and tests with the Compose pgvector/PostgreSQL 16 image; that run has not been observed in this environment.
 - Rate limiting is per client IP. Deployments behind proxies must configure trusted proxy handling at the edge and should keep the API from accepting spoofed forwarding headers as identity.
+- RLS currently enforces organization and optional workspace scope. User sessions, group claims, document ACLs, and authorization context from a host identity provider are not implemented; do not treat the current API key as an end-user permission decision.
 - SSO, user-session authentication, fine-grained membership administration, and audit retention/immutability remain future work.
 

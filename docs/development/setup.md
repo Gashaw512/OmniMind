@@ -3,48 +3,73 @@
 ## Prerequisites
 
 - Python 3.12 or later
-- Docker Desktop with Docker Compose v2, or an equivalent PostgreSQL/Redis environment
+- Docker Compose v2 (recommended for PostgreSQL and Redis)
 - Git
 
-## Install and run
+## Clone, configure, and run
 
 ```bash
 git clone https://github.com/Gashaw512/OmniMind.git
 cd OmniMind
 cp .env.example .env
+# Edit .env and replace all placeholder passwords and both random secret values.
+python -m venv .venv
+. .venv/bin/activate
+python -m pip install -e '.[dev]'
+docker compose up --build --wait -d
 ```
 
-On PowerShell use `Copy-Item .env.example .env`. Replace the local role passwords, `OMNIMIND_BOOTSTRAP_API_KEY`, and `OMNIMIND_API_KEY_PEPPER`; do not reuse production credentials. Then:
+Compose starts PostgreSQL 16, Redis 7, migrations, the API, and the separate worker. Confirm `http://localhost:8000/v1/ready` returns `{"status":"ready"}` and open `http://localhost:8000/v1/docs`. For an end-to-end document upload and keyword search, follow the [quickstart](../getting-started/quickstart.md).
 
-```bash
-python -m pip install -e ".[dev]"
-docker compose up --build -d
+On PowerShell, use `Copy-Item .env.example .env`, `.venv\Scripts\Activate.ps1`, and the same `python -m pip install` and Compose commands. Docker Compose reads `.env` itself; host-run Python commands need variables in the PowerShell process. A simple loader for this plain `KEY=value` example file is:
+
+```powershell
+Get-Content .env | ForEach-Object {
+    if ($_ -match '^\s*([^#=]+?)\s*=(.*)$') {
+        [Environment]::SetEnvironmentVariable($Matches[1].Trim(), $Matches[2].Trim(), 'Process')
+    }
+}
 ```
 
-Compose starts PostgreSQL and Redis, runs migrations with the migration role, then starts the API and ingestion worker. The worker has a separate database role and shares the `omnimind_files` named volume with the API. OpenAPI is at `http://localhost:8000/v1/docs`.
+Do not print the resulting environment or commit `.env`.
 
-## Run the PostgreSQL test suite
+## Run the PostgreSQL integration suite
 
-The test suite needs the PostgreSQL roles provisioned by `infrastructure/docker/init-roles.sql`. Start dependencies:
+The suite connects with distinct runtime, bootstrap, test, worker, and migration principals. It must use the `omnimind_test` database. First initialize the Compose database and Redis:
 
 ```bash
 docker compose up -d postgres redis
 ```
 
-Set the `OMNIMIND_TEST_*` environment URLs from `.env.example` to target database `omnimind_test`. Apply Alembic to that test database using the migration-role URL, then run:
+Load `.env` into the Bash process (`set -a; . ./.env; set +a`) or use the PowerShell loader above. In Bash, point migration to the test database and use test URLs for API and bootstrap connections:
 
 ```bash
+export OMNIMIND_MIGRATION_DATABASE_URL="${OMNIMIND_MIGRATION_DATABASE_URL%/omnimind}/omnimind_test"
+alembic upgrade head
+export OMNIMIND_DATABASE_URL="$OMNIMIND_TEST_DATABASE_URL"
+export OMNIMIND_BOOTSTRAP_DATABASE_URL="$OMNIMIND_TEST_BOOTSTRAP_DATABASE_URL"
+export OMNIMIND_WORKER_DATABASE_URL="$OMNIMIND_TEST_WORKER_DATABASE_URL"
 pytest
 ```
 
-For PowerShell, environment overrides use `$env:NAME='value'`. Check that `OMNIMIND_MIGRATION_DATABASE_URL` points to `omnimind_test` before applying migrations. The test API and test role URLs must target the same test database. Do not run tests against a database containing data you need to keep.
+PowerShell after loading `.env`:
 
-If tests skip, check that the URL variables are set before pytest starts. PostgreSQL security tests must run against PostgreSQL; SQLite is not an alternative. The Redis rate-limit test skips if Redis cannot be reached.
+```powershell
+$env:OMNIMIND_MIGRATION_DATABASE_URL = $env:OMNIMIND_MIGRATION_DATABASE_URL -replace '/omnimind$', '/omnimind_test'
+alembic upgrade head
+$env:OMNIMIND_DATABASE_URL = $env:OMNIMIND_TEST_DATABASE_URL
+$env:OMNIMIND_BOOTSTRAP_DATABASE_URL = $env:OMNIMIND_TEST_BOOTSTRAP_DATABASE_URL
+$env:OMNIMIND_WORKER_DATABASE_URL = $env:OMNIMIND_TEST_WORKER_DATABASE_URL
+pytest
+```
+
+Do not point these commands at a database containing data you need to preserve. The PostgreSQL tests validate RLS, database privileges, foreign keys, connection reuse, document versions, and worker processing; SQLite is not a substitute. The Redis rate-limit test skips locally if Redis is unavailable and fails in CI.
 
 ## Common failures
 
-- **Database connection refused:** wait for `docker compose ps` to show PostgreSQL healthy and check the published port.
-- **Missing roles:** the init script runs only when PostgreSQL first initializes an empty volume. Existing volumes require DBA role provisioning; deleting a volume destroys its data.
-- **Alembic role errors:** migrations must use `OMNIMIND_MIGRATION_DATABASE_URL`, not the runtime URL.
-- **Bootstrap or key errors:** use distinct development values for bootstrap credential and HMAC pepper; keep them outside source control.
-- **Upload stays queued:** check `docker compose ps` and `docker compose logs worker`; jobs persist in PostgreSQL until a worker claims them. Expired worker leases become retryable.
+- **`/ready` returns 503:** check `docker compose ps`, PostgreSQL/Redis health, and API logs.
+- **Missing database roles:** the init script runs only for a new PostgreSQL volume. Ask a DBA to provision roles for an existing database; do not delete a data volume to recreate roles.
+- **Alembic permission error:** use the migration URL as the migration process only, not the runtime URL.
+- **Host test reaches the development database:** check that `OMNIMIND_DATABASE_URL` and `OMNIMIND_BOOTSTRAP_DATABASE_URL` were switched to their test URLs before pytest.
+- **Document remains queued:** check `docker compose logs worker`; job state is in PostgreSQL and a stopped worker can reclaim expired leases after restart.
+- **Port already in use:** stop the process using 5432, 6379, or 8000, or change the Compose port mapping and matching host URLs.

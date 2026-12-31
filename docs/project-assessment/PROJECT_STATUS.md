@@ -1,41 +1,36 @@
 # OmniMind project status
 
-**Assessment date:** 2026-12-30  
+**Assessed:** 2026-12-31
 **Repository:** [`Gashaw512/OmniMind`](https://github.com/Gashaw512/OmniMind)  
-**Local revision inspected:** `95e44a0` (`Make the project towar opensource developer oriented and community based`)
+**Revision inspected:** `c3092d4` (`fix(ingestion): resolve PostgreSQL permissions and workspace FK issues`)
 
 ## What it does today
 
-OmniMind is a Python/FastAPI API with organization and workspace tenancy backed by PostgreSQL RLS. It authenticates scoped API keys, creates knowledge bases, accepts document uploads, extracts and chunks supported files, tracks a basic processing state, and exposes PostgreSQL keyword retrieval that returns document provenance.
+OmniMind is a Python/FastAPI API and worker backed by PostgreSQL and Redis. It bootstraps organizations, creates workspaces and scoped API keys, stores knowledge bases and document revisions, processes supported files through durable PostgreSQL jobs, and returns PostgreSQL full-text matches with document/chunk provenance.
 
-It is an early infrastructure foundation, not yet an AI application platform: it cannot create assistants, call an LLM, generate answers, create embeddings, or synchronize external sources.
+This is an API and document-retrieval foundation, not a company assistant platform yet. It has no end-user authentication, external identity integration, group or document ACL enforcement, connector sync, embeddings, semantic search, assistant API, LLM gateway, generated answer, or citation-validation service.
 
-## Capability maturity
+## Capability status
 
 | Capability | State | Evidence and limits |
 | --- | --- | --- |
-| Organization bootstrap, workspaces, API keys | Implemented and tested | API and PostgreSQL integration tests; bearer key is the application identity |
-| PostgreSQL roles, RLS, tenant context, composite constraints | Implemented and tested locally | 20 tests passed in the current suite on local PostgreSQL 18; Docker/pgvector PostgreSQL 16 run remains unverified |
-| Rate limiting, request IDs, readiness, structured errors | Implemented; partially tested | Redis-specific rate test skips when Redis is unavailable; limiter is IP-based |
-| Knowledge bases and upload APIs | Implemented and tested locally | CRUD, upload, status, reindex/delete paths; no pagination |
-| PDF, DOCX, TXT, Markdown, CSV, XLSX extraction | Implemented; partially tested | Tests exercise text, CSV and XLSX paths. PDF/DOCX extraction paths do not yet have dedicated integration fixtures |
-| Extraction queue/retry | Experimental | FastAPI in-process background tasks only; jobs can be lost on API restart and do not automatically retry |
-| File storage | Implemented for local development | Local filesystem adapter with organization-prefixed opaque keys; no S3-compatible adapter, encryption layer, or lifecycle cleanup |
-| Keyword retrieval | Implemented and tested locally | PostgreSQL `simple` full-text search with a GIN index; no semantic or hybrid retrieval |
-| Citations and grounded generation | Not started | Search provides evidence chunks and document IDs; there is no LLM answer or citation validation service |
-| Website, database, and REST connectors | Not started | No connector registry, sync records, connection management, or remote-source retrieval |
-| Assistant and conversation APIs | Not started | No assistant model, version, binding, conversation, or chat route |
-| Model gateway, embeddings, reranking | Not started | pgvector image dependency exists, but no vector column, embedding provider, or vector search implementation |
-| Python/TypeScript SDKs and widget | Not started | No SDK or frontend package in the tree |
-| CI | Implemented; locally inspected | `.github/workflows/ci.yml` defines PostgreSQL/Redis integration steps. This assessment session did not observe a remote GitHub Actions result |
-| Security/release automation and community templates | Implemented in this assessment | New workflows/templates exist in the repository; workflow runs and remote GitHub settings are not verified here |
+| Organizations, workspaces, API keys | Implemented and PostgreSQL-tested | Bootstrap, scoped keys, expiry, revocation, rotation, and audit behavior. User sign-in and membership administration are absent. |
+| Tenant database controls | Implemented and PostgreSQL-tested | Separate roles, forced RLS, transaction-local key/worker context, and composite tenant FKs. Full suite used PostgreSQL 18.1. The exact PostgreSQL 16 Compose image still needs CI verification. |
+| Rate limiting and readiness | Implemented; partial infrastructure verification | Redis-backed fixed-window limiter and readiness checks. Redis was unavailable in the latest local suite, so one Redis-dependent test skipped. |
+| Knowledge bases and uploads | Implemented and PostgreSQL-tested | Supported PDF, DOCX, TXT, Markdown, CSV, and XLSX uploads; status, replacement, reindex, version history, and deletion. Lists are not paginated. |
+| Durable ingestion | Implemented and PostgreSQL-tested | PostgreSQL jobs, separate worker, leases, bounded retries, recovery, version-specific chunks. The same PostgreSQL test suite exercises the worker role. |
+| File storage | Implemented for local/self-hosted development | Local filesystem adapter with tenant-prefixed opaque paths and a shared Compose volume. No S3 adapter, object encryption, or reconciliation process. |
+| Keyword search | Implemented and PostgreSQL-tested | Full-text search over completed chunks from the current successful document version; returns provenance and matched text. |
+| End-user authorization | Not implemented | Search understands API-key scope plus organization/optional workspace boundaries, not host users, groups, or document ACLs. |
+| Connectors, embeddings, assistant and model APIs | Planned | No connector, vector/embedding, assistant/conversation, provider, or chat implementation exists. |
+| CI and deployment | Configured; remote run not observed in this assessment | CI provisions PostgreSQL/Redis, runs migrations and tests. Local Docker Compose build/start and the pinned PostgreSQL 16 image were not verified here. |
 
 ## Verification boundary
 
-Local PostgreSQL 18 tests, format, lint, and type checks passed in the preceding implementation session: **20 passed, 1 skipped**. The skip was the Redis-backed rate-limit test because Redis was unavailable. The pinned Docker Compose PostgreSQL 16 image was not run because Docker was unavailable. GitHub remote labels, Discussions settings, Actions runs, branch protection, and private vulnerability reporting cannot be inferred from files alone and were not changed remotely.
+The latest local full-suite run against an isolated PostgreSQL 18.1 cluster initialized with the repository role script and migrations reported **25 passed, 1 skipped**. The skip is the Redis-dependent rate-limit test. Ruff format, Ruff lint, MyPy, `pip check`, and `git diff --check` passed in the same implementation session. This is not evidence that the PostgreSQL 16 Compose image or remote GitHub Actions run passed.
 
-The Docker Compose configuration can be parsed as YAML, but that is not a deployment smoke test. The local object store and background task are development-grade. No production-readiness claim is justified.
+The repository is pre-release. The local filesystem adapter, small unpaginated APIs, IP-based rate limiter, and missing user-level authorization prevent a production-readiness claim.
 
-## Near-term product focus
+## Product focus
 
-Keep the public promise narrow: **a secure knowledge API that an existing backend can use to ingest approved information, inspect retrieval results, and later request grounded answers.** Next work should make ingestion durable and versioned, add retrieval evaluation, then add configurable assistants and a provider-neutral chat path. Do not build a widget, visual workflow editor, MCP orchestration layer, or broad connector marketplace yet.
+The current useful slice is organization/workspace-scoped document ingestion and evidence retrieval for a backend integration. The next security capability should let an existing identity system pass trusted, verifiable user/group/resource authorization context so OmniMind can filter before returning evidence. Do not describe current organization-level RLS as document-level permission awareness.

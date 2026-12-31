@@ -1,21 +1,27 @@
 # Roadmap
 
-Statuses reflect code and observed verification in this repository as of the current milestone.
+Statuses describe this repository revision, not a promise of release dates. The current API is useful for organization/workspace-scoped document ingestion and keyword retrieval. Fine-grained user permissions and generated answers are future work.
 
-**Complete** means acceptance criteria were verified. **In progress** means only part of the outcome exists. **Experimental** describes code not suitable for durable production workloads. **Blocked** means a concrete dependency or environment currently prevents verification or delivery. Planned work is not represented as implemented.
-
-| Milestone | State | Objective |
+| Area | Status | Evidence / remaining work |
 | --- | --- | --- |
-| M0: Repository foundation | Complete | Establish maintainable package, migration, CI, and docs foundations |
-| M1: Identity, tenancy, and security | In progress; Docker verification blocked in this environment | Tenant roles, RLS, key lifecycle, and integration security tests |
-| M2: Knowledge and ingestion | In progress; durable jobs and revisions implemented, Docker verification pending | Knowledge bases, supported-file upload, extraction, chunking, retryable jobs, document versions, and deletion |
-| M3: Retrieval and intelligence | In progress: keyword retrieval only | Tenant-scoped PostgreSQL full-text search with document provenance |
-| M4: Assistant and conversations | Planned | Versioned assistant settings and conversation APIs |
-| M5: SDKs and release | Planned | Python and TypeScript clients, contract tests, 0.1 release |
+| Identity and tenancy | Implemented; PostgreSQL 18 integration-tested | Scoped API keys, workspace restrictions, transaction-local tenant context, forced RLS, and composite tenant constraints. PostgreSQL 16 Compose and Redis verification remains pending. |
+| Knowledge bases and documents | Implemented; PostgreSQL 18 integration-tested | PDF, DOCX, TXT, Markdown, CSV, and XLSX uploads, version history, status, reindex, delete, and source metadata. |
+| Ingestion execution | Implemented; PostgreSQL 18 integration-tested | PostgreSQL jobs, a separate polling worker, leases, bounded retries, interrupted-job recovery, and version-bound chunks. Filesystem storage is local-only; no S3 adapter. |
+| Keyword retrieval | Implemented; PostgreSQL 18 integration-tested | Full-text query over completed chunks from the current successful version, with document/chunk provenance. |
+| User, group, and resource authorization | Planned | No authenticated user context or document ACLs are accepted by search. Design a trusted server-to-server authorization context and enforce it before results leave retrieval. |
+| Semantic and hybrid retrieval | Planned | No embeddings, vector columns/index, reranker, or retrieval evaluation. |
+| Assistants, model gateway, grounded answers | Planned | No assistant APIs, LLM adapters, generated citations, or abstention behavior. |
+| Connectors and synchronization | Planned | No website, database, or REST connector implementation. |
+| SDKs and widget | Planned | No Python/TypeScript SDK or browser widget. |
 
-See [implementation plan](IMPLEMENTATION_PLAN.md) for acceptance criteria and test requirements. No milestone is considered complete until its stated tests run successfully.
+## Next outcomes
 
-Current M2 limitations: worker and migration behavior has not been verified in Docker or GitHub Actions; local object storage is for development; embeddings, websites, and database connectors are not implemented. Current search is keyword-only and does not generate assistant answers.
+1. Verify the exact Compose PostgreSQL 16/pgvector and Redis stack in CI and resolve any environment-specific failures.
+2. Define and test the host-application authorization context before adding user-specific answers or document-level access rules.
+3. Add retrieval evaluation and pagination around the existing keyword API.
+4. Add a production-grade object-storage adapter and reconciliation for stored objects and database records.
+5. Design and implement one connector with explicit authentication, sync, deletion, and permission behavior.
+6. Add assistant and provider interfaces only after authorized retrieval can be proven end to end.
+7. Publish SDKs after the HTTP contract stabilizes.
 
-The local blocker for M1 is environmental: Docker was unavailable during PostgreSQL 16/Redis verification. Organization transfer and remote GitHub settings are deferred until the founder establishes an organization and approves those changes.
-
+See the [implementation plan](IMPLEMENTATION_PLAN.md) for milestones, acceptance criteria, and test expectations. A milestone is complete only when its acceptance evidence is recorded; features that do not exist are not represented as complete.
