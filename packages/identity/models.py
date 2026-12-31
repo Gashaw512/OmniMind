@@ -163,7 +163,6 @@ class KnowledgeBase(Timestamped, Base):
         ForeignKeyConstraint(
             ["organization_id", "workspace_id"],
             ["workspaces.organization_id", "workspaces.id"],
-            match="FULL",
             ondelete="CASCADE",
             name="fk_knowledge_bases_org_workspace",
         ),

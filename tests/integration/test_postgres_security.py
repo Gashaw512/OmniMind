@@ -274,6 +274,16 @@ def test_runtime_role_cannot_bypass_rls_or_change_schema(runtime_engine, tenants
                 text("CREATE POLICY runtime_must_not_add ON public.workspaces USING (true)")
             )
         connection.rollback()
+        assert connection.execute(
+            text(
+                "SELECT has_column_privilege(current_user, 'public.ingestion_jobs', "
+                "'created_at', 'SELECT')"
+            )
+        ).scalar_one()
+        assert connection.execute(text("SELECT created_at FROM public.ingestion_jobs")).all() == []
+        with pytest.raises(DBAPIError):
+            connection.execute(text("SELECT state FROM public.ingestion_jobs")).all()
+        connection.rollback()
         with pytest.raises(DBAPIError):
             connection.execute(text("SELECT * FROM public.ingestion_jobs")).all()
         connection.rollback()
