@@ -37,8 +37,14 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: python -m pip install -e . pip-audit
-      - run: pip-audit
+          cache: pip
+      - run: python -m venv .venv
+      - run: .venv/bin/python -m pip install --upgrade "pip>=26.2"
+      # Match CI's project extras so the audit covers the installed application
+      # environment, including its development/test dependency set.
+      - run: .venv/bin/python -m pip install -e ".[dev]" pip-audit
+      - run: .venv/bin/python -m pip check
+      - run: .venv/bin/python -m pip_audit
 
   dependency-review:
     name: Pull request dependency review
