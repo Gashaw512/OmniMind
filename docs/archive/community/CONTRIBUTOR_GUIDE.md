@@ -4,7 +4,7 @@ Welcome. Start with a small, observable improvement and use the existing archite
 
 ## Find useful work
 
-Read the [roadmap](../roadmap/ROADMAP.md), then look for issues tagged `good first issue`, `help wanted`, or `documentation` after maintainers seed those labels. There are no issue labels guaranteed until the label sync script has been run by a repository administrator. If no issue fits, use the feature request form to describe the user problem before making a large change.
+Read the [current roadmap](../../project/roadmap.md), then look for issues tagged `good first issue`, `help wanted`, or `documentation` after maintainers seed those labels. There are no issue labels guaranteed until the label sync script has been run by a repository administrator. If no issue fits, use the feature request form to describe the user problem before making a large change.
 
 Good early contributions include:
 
@@ -14,11 +14,11 @@ Good early contributions include:
 - Documentation fixes tied to behavior in the code.
 - Small source connector proposals that include authentication, permissions, incremental sync, deletion, rate limits, and secret handling.
 
-See the [issue-ready backlog](ISSUE_BACKLOG.md) for scoped starter contributions and larger engineering proposals.
+See the [issue-ready backlog](../../community/ISSUE_BACKLOG.md) for scoped starter contributions and larger engineering proposals.
 
 ## Set up and verify
 
-Follow [development setup](../development/setup.md). The short workflow is:
+Follow [development setup](../../development/setup.md). The short workflow is:
 
 ```bash
 python -m pip install -e ".[dev]"
@@ -45,4 +45,4 @@ For provider and assistant work, preserve the public API's provider independence
 
 ## Docs and security
 
-Documentation changes are welcome; use short examples and verify route names against OpenAPI and code. For a suspected vulnerability, follow [SECURITY.md](../../SECURITY.md) and do not create a public issue. Follow the [code of conduct](../../CODE_OF_CONDUCT.md) in issues, discussions, reviews, and PRs.
+Documentation changes are welcome; use short examples and verify route names against OpenAPI and code. For a suspected vulnerability, follow [SECURITY.md](../../../SECURITY.md) and do not create a public issue. Follow the [code of conduct](../../../CODE_OF_CONDUCT.md) in issues, discussions, reviews, and PRs.

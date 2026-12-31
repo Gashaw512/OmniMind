@@ -30,10 +30,10 @@ Update and verify each item once the actual destination URL has been confirmed:
 | `docs/development/setup.md` clone URL | Replace with destination HTTPS/SSH clone command |
 | `docs/development/contributing.md` label-sync default | Set `GITHUB_REPOSITORY` or update the script default after transfer |
 | `scripts/sync_github_labels.py` fallback repository | Update after the new owner/repo is confirmed |
-| `docs/project-assessment/PROJECT_STATUS.md` repo URL | Refresh assessment date and repository identity |
-| Community links in `docs/community/README.md` and this checklist | Update only after the destination and GitHub features are confirmed |
+| `docs/project/status.md` repository URL | Refresh the status page date and repository identity |
+| Community links in `docs/project/strategy.md` and this checklist | Update only after the destination and GitHub features are confirmed |
 
-`docs/project-assessment/COMMUNITY_READINESS.md` records the historical repository state at its assessment date. Preserve that historical context or amend it with a dated follow-up; do not silently rewrite it as if the current URL had always been official.
+The [archived community-readiness assessment](https://github.com/Gashaw512/OmniMind/blob/master/docs/archive/project-assessment/COMMUNITY_READINESS.md) records repository state at its assessment date. Preserve that historical context; do not rewrite it as if the current URL had always been official.
 
 No personal author/copyright attribution should be replaced by an organization name merely because ownership changes. Preserve the MIT license, commit history, and contributor attribution.
 

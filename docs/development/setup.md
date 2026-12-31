@@ -19,7 +19,7 @@ python -m pip install -e '.[dev]'
 docker compose up --build --wait -d
 ```
 
-Compose starts PostgreSQL 16, Redis 7, migrations, the API, and the separate worker. Confirm `http://localhost:8000/v1/ready` returns `{"status":"ready"}` and open `http://localhost:8000/v1/docs`. For an end-to-end document upload and keyword search, follow the [quickstart](../getting-started/quickstart.md).
+Compose is configured for PostgreSQL 16, Redis 7, migrations, the API, and the separate worker. Confirm `http://localhost:8000/v1/ready` returns `{"status":"ready"}` and open `http://localhost:8000/v1/docs`. The pinned Compose database and Redis integration have not yet been verified together. For an end-to-end document upload and keyword search, follow the [quickstart](../getting-started/quickstart.md).
 
 On PowerShell, use `Copy-Item .env.example .env`, `.venv\Scripts\Activate.ps1`, and the same `python -m pip install` and Compose commands. Docker Compose reads `.env` itself; host-run Python commands need variables in the PowerShell process. A simple loader for this plain `KEY=value` example file is:
 

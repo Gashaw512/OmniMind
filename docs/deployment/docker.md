@@ -1,38 +1,36 @@
-# Docker Compose deployment and security tests
+# Docker Compose operations
 
-## Local application stack
+The Compose file is for local development and integration testing. It configures PostgreSQL 16 (`pgvector/pgvector:pg16`), Redis 7, a one-shot migration container, the FastAPI service, and a separate ingestion worker. The API and worker share the `omnimind_files` volume. Full verification of this pinned stack remains pending.
 
-Copy `.env.example` to `.env`, replace all development passwords, set a bootstrap API credential, and generate a separate `OMNIMIND_API_KEY_PEPPER` with at least 32 random bytes. Then:
+## Common commands
+
+Start or rebuild the full stack:
 
 ```bash
 docker compose up --build --wait -d
 ```
 
-The stack starts:
-
-1. PostgreSQL 16 with pgvector and a fresh-volume role initialization script.
-2. Redis for fixed-window request admission.
-3. A one-shot Alembic container using `omnimind_migrator`.
-4. The API using `omnimind_runtime` plus the restricted `omnimind_bootstrap` connection.
-5. A separate ingestion worker using `omnimind_worker` and the same persistent file volume as the API.
-
-The API container is never given the migration URL. `/ready` checks PostgreSQL and Redis. Compose passwords in `.env` are local-development values; use a secret manager and separate values for hosted deployments. The initialization script only runs on a new PostgreSQL data volume.
-
-## Database roles
-
-The initialization script reads role passwords from the Compose environment. It creates non-superuser roles with `NOBYPASSRLS` and no role/database creation privileges. The migration role owns the public schema and migration-created tables/functions. Runtime and test roles receive only tenant-scoped application grants. The worker role can access tenant documents only with its transaction-local context and can claim durable jobs only through a restricted migration-owned function. The bootstrap role receives execute permission on only the organization provisioning function after migration.
-
-For production, have a DBA create equivalent principals before applying migrations. Run `alembic upgrade head` as the migration principal in a deployment job or one-shot container. Inject the API runtime DSN only into the API, the worker DSN only into the worker, and the bootstrap DSN only into the API process that serves organization creation. Never reuse the database administrator login as runtime.
-
-## PostgreSQL integration test setup
-
-The Compose initializer also creates a dedicated `omnimind_test` database and the runtime, bootstrap, test, and worker roles. Start only the dependencies:
+Inspect services and logs:
 
 ```bash
-docker compose up -d postgres redis
+docker compose ps
+docker compose logs -f api worker migrate
 ```
 
-Load the test URLs from `.env`, point the migration URL at `omnimind_test`, and switch the API and bootstrap URLs to their test counterparts before running pytest. The complete Bash and PowerShell commands are in [development setup](../development/setup.md). The test URL must use `omnimind_runtime`; bootstrap fixtures use `omnimind_bootstrap`; role assertions and worker tests connect separately as `omnimind_test` and `omnimind_worker`. CI fails if required database URLs or Redis readiness are missing. Local PostgreSQL tests report explicit skips when configuration is absent. SQLite does not validate RLS.
+Stop containers while keeping data:
 
-CI performs these steps with the same Compose PostgreSQL/pgvector and Redis services. This working session did not have Docker available, so the PostgreSQL 16 Compose image and full stack have not been verified locally. Run `docker compose up --build --wait -d`, then `pytest`, to verify the deployment on a machine with Docker; the API and worker share the named object-storage volume.
+```bash
+docker compose down
+```
+
+`docker compose down -v` removes the PostgreSQL and uploaded-file volumes. The database initializer creates roles only for a new PostgreSQL volume; do not delete a volume containing data just to rerun initialization.
+
+## Service boundaries
+
+- `migrate` runs Alembic with `omnimind_migrator` and exits after migrations.
+- `api` uses `omnimind_runtime` plus the narrowly privileged bootstrap connection; it is not given the migration DSN.
+- `worker` uses `omnimind_worker`, claims durable PostgreSQL jobs, and reads originals from the shared file volume.
+- `postgres` is the source of truth for tenant data, document versions, jobs, and chunks. `redis` backs API rate limiting, not ingestion state.
+
+Role privileges and the RLS boundary are documented in the [security model](../security/model.md). Integration-test setup and the test database URLs are in [development setup](../development/setup.md). Docker availability and the PostgreSQL 16 image have not been verified in this documentation session.
 

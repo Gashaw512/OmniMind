@@ -30,4 +30,4 @@ A connector with one maintainer and a small dependency set should usually remain
 
 ## Identity migration
 
-The current repository URL is a deployment detail, not a reason to fork or recreate the project. If an official organization is established and the founder chooses to transfer ownership, follow the [organization migration checklist](ORGANIZATION_MIGRATION_CHECKLIST.md). Do not use an unverified organization name, domain, or package namespace in public claims.
+The current repository URL is a deployment detail, not a reason to fork or recreate the project. If an official organization is established and the founder chooses to transfer ownership, follow the [current organization migration checklist](../../project/organization-migration.md). Do not use an unverified organization name, domain, or package namespace in public claims.

@@ -26,5 +26,5 @@ All routes use `/v1`. FastAPI publishes OpenAPI at `/v1/openapi.json` and intera
 | DELETE | `/documents/{id}` | Bearer key + `knowledge:write` | Remove document and indexed chunks |
 | POST | `/retrieval/search` | Bearer key + `search:read` | Search completed document chunks with PostgreSQL full-text search |
 
-Uploads accept an optional multipart `document_id` to add a version to an existing logical document. Processing is handled by the PostgreSQL-backed worker. Collections are currently small and unpaginated. Search returns ranked evidence chunks with document IDs and filenames; it does not generate answers. Pagination is required as organization data expands. See [document ingestion](../knowledge-sources/documents.md) for file support and processing behavior.
+Uploads accept an optional multipart `document_id` to add a version to an existing logical document. Processing is handled by the PostgreSQL-backed worker. Collections are currently small and unpaginated. Search returns ranked evidence chunks with document IDs and filenames; it does not generate answers. Pagination is required as organization data expands. See the [current document guide](../../guides/documents.md) for file support and processing behavior.
 

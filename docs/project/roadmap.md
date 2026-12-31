@@ -1,6 +1,6 @@
 # Roadmap
 
-Statuses describe this repository revision, not a promise of release dates. The current API is useful for organization/workspace-scoped document ingestion and keyword retrieval. Fine-grained user permissions and generated answers are future work.
+Statuses describe the current repository, not delivery dates. OmniMind currently provides organization/workspace-scoped document ingestion and PostgreSQL keyword retrieval. User and resource permissions, semantic retrieval, and generated answers remain future work.
 
 | Area | Status | Evidence / remaining work |
 | --- | --- | --- |
@@ -24,4 +24,4 @@ Statuses describe this repository revision, not a promise of release dates. The 
 6. Add assistant and provider interfaces only after authorized retrieval can be proven end to end.
 7. Publish SDKs after the HTTP contract stabilizes.
 
-See the [implementation plan](IMPLEMENTATION_PLAN.md) for milestones, acceptance criteria, and test expectations. A milestone is complete only when its acceptance evidence is recorded; features that do not exist are not represented as complete.
+See the [implementation plan](implementation-plan.md) for milestones, acceptance criteria, and test expectations. A milestone is complete only when its acceptance evidence is recorded; features that do not exist are not represented as complete.

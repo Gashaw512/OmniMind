@@ -65,7 +65,7 @@ Do not put this organization integration key in browser JavaScript. The current 
 
 ## Create a knowledge base, upload, and wait for processing
 
-The sample file is [refund-policy.md](../../examples/refund-policy.md).
+The sample file is [`examples/refund-policy.md`](https://github.com/Gashaw512/OmniMind/blob/master/examples/refund-policy.md). Run the upload command from the repository root.
 
 ```bash
 KB_RESPONSE=$(curl -fsS http://localhost:8000/v1/knowledge-bases \

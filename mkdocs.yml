@@ -1,0 +1,89 @@
+site_name: OmniMind Documentation
+site_description: API-first knowledge infrastructure for developers
+site_url: https://Gashaw512.github.io/OmniMind/
+repo_name: Gashaw512/OmniMind
+repo_url: https://github.com/Gashaw512/OmniMind
+edit_uri: edit/master/docs/
+docs_dir: docs
+site_dir: site
+
+exclude_docs: |
+  archive/**
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - search.highlight
+    - search.suggest
+    - content.code.copy
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: blue grey
+      accent: deep orange
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: blue grey
+      accent: deep orange
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - pymdownx.details
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - tables
+  - toc:
+      permalink: true
+
+nav:
+  - Home: index.md
+  - Get started:
+      - Installation: getting-started/installation.md
+      - First document search: getting-started/quickstart.md
+  - API reference: api/reference.md
+  - Guides:
+      - Documents: guides/documents.md
+      - Docker Compose: deployment/docker.md
+      - Self-hosting: deployment/self-hosted.md
+  - Architecture:
+      - Overview: architecture/overview.md
+      - Module boundaries: architecture/modules.md
+      - Data model: architecture/data-model.md
+      - Decisions:
+          - Modular monolith: architecture/decisions/ADR-001-modular-monolith.md
+          - PostgreSQL and pgvector: architecture/decisions/ADR-002-postgresql-pgvector.md
+          - Tenant isolation: architecture/decisions/ADR-003-tenant-isolation.md
+          - Provider-independent gateway: architecture/decisions/ADR-004-provider-independent-gateway.md
+          - Asynchronous ingestion: architecture/decisions/ADR-005-asynchronous-ingestion.md
+          - API-first development: architecture/decisions/ADR-006-api-first.md
+  - Security:
+      - Security model: security/model.md
+      - Tenancy review and evidence: security/tenancy-review.md
+  - Development:
+      - Environment setup: development/setup.md
+      - Testing: development/testing.md
+      - Contributing: development/contributing.md
+      - Documentation site: development/docs-site.md
+      - Proposed contribution tasks: community/ISSUE_BACKLOG.md
+  - Project:
+      - Current status: project/status.md
+      - Roadmap: project/roadmap.md
+      - Implementation plan: project/implementation-plan.md
+      - Strategy: project/strategy.md
+      - Repository ownership transfer: project/organization-migration.md
