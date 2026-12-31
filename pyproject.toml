@@ -47,6 +47,7 @@ select = ["E", "F", "I", "UP", "B"]
 "apps/api/routes.py" = ["B008"]
 "migrations/versions/0002_security_tenancy.py" = ["E501"]
 "migrations/versions/0003_knowledge_documents.py" = ["E501"]
+"migrations/versions/0005_durable_ingestion.py" = ["E501"]
 
 [tool.mypy]
 python_version = "3.12"

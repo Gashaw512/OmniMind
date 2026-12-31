@@ -1,6 +1,6 @@
 # Initial data model
 
-The current schema also includes organization/workspace-owned `knowledge_bases`, `documents`, and `document_chunks`. Documents carry a content checksum, opaque tenant-prefixed object key, processing status, and error summary. Chunk rows reference documents with composite organization-aware foreign keys. All three tables use forced RLS. Document version history and generalized `knowledge_sources` are not yet implemented.
+The current schema includes organization/workspace-owned `knowledge_bases`, stable logical `documents`, immutable-content `document_versions`, durable `ingestion_jobs`, and version-scoped `document_chunks`. Versions retain checksums, file metadata, opaque tenant-prefixed object keys, processing state, and generation numbers. A database trigger prevents updates to version identity and content metadata while allowing processing state to change. Composite foreign keys preserve tenant and document relationships. These tables use forced RLS; generalized `knowledge_sources` are not yet implemented.
 
 The migrations create organizations, tenant-owned users, memberships, workspaces, API keys, and audit events. Primary keys are UUIDs. Memberships are unique per organization and user; workspace slugs are unique within an organization. Every tenant-owned row carries `organization_id`.
 

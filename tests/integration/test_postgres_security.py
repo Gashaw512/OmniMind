@@ -1,5 +1,6 @@
 import json
 import os
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -8,9 +9,10 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, delete, select, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from apps.api.main import app
+from apps.worker.main import claim_job, process_job
 from packages.core.config import get_settings
 from packages.core.database import bind_api_key, clear_tenant
 from packages.core.rate_limit import limiter
@@ -18,7 +20,10 @@ from packages.identity.api_keys import inspect_key, issue_key
 from packages.identity.models import (
     ApiKey,
     AuditEvent,
+    Document,
     DocumentChunk,
+    DocumentVersion,
+    IngestionJob,
     KnowledgeBase,
     Membership,
     User,
@@ -26,6 +31,15 @@ from packages.identity.models import (
 )
 
 pytestmark = pytest.mark.integration
+
+
+def _test_database_url(name: str, message: str) -> str:
+    url = os.environ.get(name)
+    if url:
+        return url
+    if os.environ.get("CI", "").lower() == "true":
+        pytest.fail(f"CI configuration is missing {name}")
+    pytest.skip(message)
 
 
 @dataclass(frozen=True)
@@ -39,11 +53,10 @@ class Tenant:
 
 @pytest.fixture(scope="session")
 def runtime_engine():
-    url = os.environ.get("OMNIMIND_TEST_DATABASE_URL")
-    if not url:
-        pytest.skip(
-            "Set OMNIMIND_TEST_DATABASE_URL and apply Alembic migrations to run PostgreSQL tests"
-        )
+    url = _test_database_url(
+        "OMNIMIND_TEST_DATABASE_URL",
+        "Set OMNIMIND_TEST_DATABASE_URL and apply Alembic migrations to run PostgreSQL tests",
+    )
     engine = create_engine(url, pool_size=1, max_overflow=0, pool_pre_ping=True)
     yield engine
     engine.dispose()
@@ -51,10 +64,22 @@ def runtime_engine():
 
 @pytest.fixture(scope="session")
 def bootstrap_engine():
-    url = os.environ.get("OMNIMIND_TEST_BOOTSTRAP_DATABASE_URL")
-    if not url:
-        pytest.skip("Set OMNIMIND_TEST_BOOTSTRAP_DATABASE_URL to run PostgreSQL tests")
+    url = _test_database_url(
+        "OMNIMIND_TEST_BOOTSTRAP_DATABASE_URL",
+        "Set OMNIMIND_TEST_BOOTSTRAP_DATABASE_URL to run PostgreSQL tests",
+    )
     engine = create_engine(url, pool_size=2, max_overflow=0, pool_pre_ping=True)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def worker_engine():
+    url = _test_database_url(
+        "OMNIMIND_TEST_WORKER_DATABASE_URL",
+        "Set OMNIMIND_TEST_WORKER_DATABASE_URL for worker integration tests",
+    )
+    engine = create_engine(url, pool_size=2, max_overflow=0)
     yield engine
     engine.dispose()
 
@@ -249,6 +274,14 @@ def test_runtime_role_cannot_bypass_rls_or_change_schema(runtime_engine, tenants
                 text("CREATE POLICY runtime_must_not_add ON public.workspaces USING (true)")
             )
         connection.rollback()
+        with pytest.raises(DBAPIError):
+            connection.execute(text("SELECT * FROM public.ingestion_jobs")).all()
+        connection.rollback()
+        with pytest.raises(DBAPIError):
+            connection.execute(
+                text("SELECT * FROM public.omnimind_claim_ingestion_job('runtime-test', 300)")
+            ).all()
+        connection.rollback()
         connection.execute(text("SET row_security = off"))
         with pytest.raises(DBAPIError):
             connection.execute(text("SELECT * FROM public.workspaces")).all()
@@ -430,6 +463,11 @@ def test_api_key_create_rotation_revocation_scopes_and_last_used(
 
 
 def test_organization_bootstrap_endpoint_is_scoped_and_returns_one_time_key(monkeypatch) -> None:
+    if not os.environ.get("OMNIMIND_TEST_BOOTSTRAP_DATABASE_URL"):
+        if os.environ.get("CI", "").lower() == "true":
+            pytest.fail("CI requires OMNIMIND_TEST_BOOTSTRAP_DATABASE_URL")
+        pytest.skip("Set OMNIMIND_TEST_BOOTSTRAP_DATABASE_URL to test organization bootstrap")
+
     async def allow(_subject):
         return True, 60
 
@@ -490,9 +528,9 @@ def test_membership_and_workspace_identifiers_from_client_cannot_switch_tenant(
 
 
 def test_document_upload_background_index_search_and_delete(
-    tenants, runtime_engine, monkeypatch
+    tenants, runtime_engine, worker_engine, monkeypatch
 ) -> None:
-    first, _, first_ws, _ = tenants
+    first, second, first_ws, _ = tenants
 
     async def allow(_subject):
         return True, 60
@@ -514,16 +552,80 @@ def test_document_upload_background_index_search_and_delete(
     )
     assert uploaded.status_code == 202, uploaded.text
     document = uploaded.json()
+    worker_id = f"test-worker-{uuid.uuid4()}"
+    worker_factory = sessionmaker(bind=worker_engine, expire_on_commit=False)
+
+    def process_until_document(target_id: uuid.UUID) -> None:
+        for _ in range(50):
+            claimed = claim_job(worker_engine, worker_id, 300)
+            if claimed is None:
+                time.sleep(0.1)
+                continue
+            process_job(worker_factory, claimed, worker_id)
+            if claimed.document_id == target_id:
+                return
+        pytest.fail("Worker did not claim the requested document job")
+
+    process_until_document(uuid.UUID(document["id"]))
     document = client.get(f"/v1/documents/{document['id']}", headers=auth).json()
     assert document["status"] == "completed"
+
+    second_auth = {"Authorization": f"Bearer {second.api_key}"}
+    second_base = client.post(
+        "/v1/knowledge-bases", headers=second_auth, json={"name": "Private policies"}
+    )
+    assert second_base.status_code == 201, second_base.text
+    second_document = client.post(
+        f"/v1/knowledge-bases/{second_base.json()['id']}/documents",
+        headers=second_auth,
+        files={"file": ("private.txt", b"Refunds are never permitted for tenant B.")},
+    )
+    assert second_document.status_code == 202, second_document.text
+    process_until_document(uuid.UUID(second_document.json()["id"]))
+
     results = client.post(
         "/v1/retrieval/search",
         headers=auth,
-        json={"query": "refunds thirty days", "knowledge_base_ids": [base_id]},
+        json={"query": "refunds", "knowledge_base_ids": [base_id]},
     )
     assert results.status_code == 200, results.text
-    assert results.json()["results"][0]["document_id"] == document["id"]
+    assert {item["document_id"] for item in results.json()["results"]} == {document["id"]}
     assert "Refunds are available" in results.json()["results"][0]["content"]
+
+    replaced = client.post(
+        f"/v1/knowledge-bases/{base_id}/documents",
+        headers=auth,
+        data={"document_id": document["id"]},
+        files={"file": ("refund-policy-v2.txt", b"Refunds are limited to fourteen days.")},
+    )
+    assert replaced.status_code == 202, replaced.text
+    old_evidence = client.post("/v1/retrieval/search", headers=auth, json={"query": "thirty days"})
+    assert old_evidence.json()["results"][0]["content"] == (
+        "Refunds are available within thirty days."
+    )
+    versions = client.get(f"/v1/documents/{document['id']}/versions", headers=auth).json()
+    assert [version["version_number"] for version in versions] == [2, 1]
+    process_until_document(uuid.UUID(document["id"]))
+    new_evidence = client.post(
+        "/v1/retrieval/search", headers=auth, json={"query": "fourteen days"}
+    )
+    assert new_evidence.json()["results"][0]["content"] == ("Refunds are limited to fourteen days.")
+    failed_replacement = client.post(
+        f"/v1/knowledge-bases/{base_id}/documents",
+        headers=auth,
+        data={"document_id": document["id"]},
+        files={"file": ("refund-policy-bad.txt", b"\xff")},
+    )
+    assert failed_replacement.status_code == 202, failed_replacement.text
+    process_until_document(uuid.UUID(document["id"]))
+    retained_evidence = client.post(
+        "/v1/retrieval/search", headers=auth, json={"query": "fourteen days"}
+    )
+    assert retained_evidence.json()["results"][0]["content"] == (
+        "Refunds are limited to fourteen days."
+    )
+    final_versions = client.get(f"/v1/documents/{document['id']}/versions", headers=auth).json()
+    assert final_versions[0]["status"] == "queued"
     assert client.delete(f"/v1/documents/{document['id']}", headers=auth).status_code == 204
     assert (
         client.post("/v1/retrieval/search", headers=auth, json={"query": "refunds"}).json()[
@@ -580,10 +682,123 @@ def test_error_responses_include_request_correlation_id(monkeypatch) -> None:
 def test_redis_rate_limit_and_readiness_when_redis_is_available() -> None:
     settings = get_settings()
     with TestClient(app, client=(f"integration-{uuid.uuid4()}", 1234)) as client:
-        if client.get("/v1/ready").status_code != 200:
+        readiness = client.get("/v1/ready")
+        if readiness.status_code != 200:
+            if os.environ.get("CI", "").lower() == "true":
+                pytest.fail(f"CI requires healthy PostgreSQL and Redis: {readiness.text}")
             pytest.skip(
                 "Redis is unavailable; run the Docker test stack for rate-limit verification"
             )
         for _ in range(settings.rate_limit_requests):
             assert client.get("/v1/organizations").status_code == 401
         assert client.get("/v1/organizations").status_code == 429
+
+
+def test_worker_role_is_restricted_and_worker_context_is_tenant_scoped(
+    worker_engine, tenants
+) -> None:
+    first, second, _, _ = tenants
+    with Session(worker_engine) as session:
+        role = session.execute(
+            text("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user")
+        ).one()
+        assert role == (False, False)
+        with pytest.raises(DBAPIError):
+            session.execute(text("ALTER TABLE documents DISABLE ROW LEVEL SECURITY"))
+        session.rollback()
+
+    from packages.core.database import bind_worker_organization
+
+    with Session(worker_engine) as session:
+        bind_worker_organization(session, first.organization_id, uuid.uuid4(), "unclaimed-worker")
+        first_rows = session.scalars(select(Document)).all()
+        first_jobs = session.scalars(select(IngestionJob)).all()
+        assert first_rows == []
+        assert first_jobs == []
+        assert all(row.organization_id == first.organization_id for row in first_rows)
+        assert all(job.organization_id == first.organization_id for job in first_jobs)
+        clear_tenant(session)
+        bind_worker_organization(session, second.organization_id, uuid.uuid4(), "unclaimed-worker")
+        second_rows = session.scalars(select(Document)).all()
+        second_jobs = session.scalars(select(IngestionJob)).all()
+        assert second_rows == []
+        assert second_jobs == []
+        assert all(row.organization_id == second.organization_id for row in second_rows)
+        assert {row.id for row in first_rows}.isdisjoint({row.id for row in second_rows})
+        assert all(job.organization_id == second.organization_id for job in second_jobs)
+        assert {job.id for job in first_jobs}.isdisjoint({job.id for job in second_jobs})
+        clear_tenant(session)
+
+
+def test_ingestion_retry_delay_is_bounded() -> None:
+    from apps.worker.main import retry_delay_seconds
+
+    assert retry_delay_seconds(0) == 2
+    assert retry_delay_seconds(1) == 2
+    assert retry_delay_seconds(4) == 16
+    assert retry_delay_seconds(8) == 256
+    assert retry_delay_seconds(20) == 300
+
+
+def test_worker_reclaims_expired_lease_and_versions_reject_identity_updates(
+    runtime_engine, worker_engine, tenants, monkeypatch
+) -> None:
+    first, _, first_ws, _ = tenants
+
+    async def allow(_subject):
+        return True, 60
+
+    monkeypatch.setattr(limiter, "allow", allow)
+    client = TestClient(app)
+    auth = {"Authorization": f"Bearer {first.api_key}"}
+    base = client.post(
+        "/v1/knowledge-bases",
+        headers=auth,
+        json={"name": "Lease recovery", "workspace_id": str(first_ws)},
+    )
+    assert base.status_code == 201, base.text
+    uploaded = client.post(
+        f"/v1/knowledge-bases/{base.json()['id']}/documents",
+        headers=auth,
+        files={"file": ("lease.txt", b"Lease recovery evidence.")},
+    )
+    assert uploaded.status_code == 202, uploaded.text
+
+    first_worker = f"interrupted-{uuid.uuid4()}"
+    first_claim = claim_job(worker_engine, first_worker, 300)
+    assert first_claim is not None
+    with Session(worker_engine) as session:
+        from packages.core.database import bind_worker_organization
+
+        bind_worker_organization(session, first_claim.organization_id, first_claim.id, first_worker)
+        session.execute(
+            update(IngestionJob)
+            .where(IngestionJob.id == first_claim.id)
+            .values(locked_at=text("clock_timestamp() - interval '10 minutes'"))
+        )
+        session.commit()
+        clear_tenant(session)
+
+    restarted_worker = f"restarted-{uuid.uuid4()}"
+    recovered = claim_job(worker_engine, restarted_worker, 300)
+    assert recovered is not None
+    assert recovered.id == first_claim.id
+    assert recovered.attempt_count == first_claim.attempt_count + 1
+    process_job(
+        sessionmaker(bind=worker_engine, expire_on_commit=False),
+        recovered,
+        restarted_worker,
+    )
+
+    version_id = uuid.UUID(
+        client.get(f"/v1/documents/{uploaded.json()['id']}/versions", headers=auth).json()[0]["id"]
+    )
+    with Session(runtime_engine) as session:
+        bind_api_key(session, first.key_id, first.key_digest)
+        version = session.get(DocumentVersion, version_id)
+        assert version is not None
+        version.checksum = "0" * 64
+        with pytest.raises(DBAPIError):
+            session.commit()
+        session.rollback()
+        clear_tenant(session)

@@ -21,9 +21,10 @@ All routes use `/v1`. FastAPI publishes OpenAPI at `/v1/openapi.json` and intera
 | POST | `/knowledge-bases/{id}/documents` | Bearer key + `knowledge:write` | Upload a supported file; processing is queued |
 | GET | `/knowledge-bases/{id}/documents` | Bearer key + `knowledge:read` | List documents and processing states |
 | GET | `/documents/{id}` | Bearer key + `knowledge:read` | Read document processing state |
-| POST | `/documents/{id}/reindex` | Bearer key + `knowledge:write` | Re-extract and replace document chunks |
+| GET | `/documents/{id}/versions` | Bearer key + `knowledge:read` | List immutable uploaded versions |
+| POST | `/documents/{id}/reindex` | Bearer key + `knowledge:write` | Queue a new processing generation for the latest version |
 | DELETE | `/documents/{id}` | Bearer key + `knowledge:write` | Remove document and indexed chunks |
 | POST | `/retrieval/search` | Bearer key + `search:read` | Search completed document chunks with PostgreSQL full-text search |
 
-Collections are currently small and unpaginated. Search returns ranked evidence chunks with document IDs and filenames; it does not generate answers. Pagination is required as organization data expands. See [document ingestion](../knowledge-sources/documents.md) for file support and processing behavior.
+Uploads accept an optional multipart `document_id` to add a version to an existing logical document. Processing is handled by the PostgreSQL-backed worker. Collections are currently small and unpaginated. Search returns ranked evidence chunks with document IDs and filenames; it does not generate answers. Pagination is required as organization data expands. See [document ingestion](../knowledge-sources/documents.md) for file support and processing behavior.
 

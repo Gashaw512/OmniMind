@@ -6,6 +6,7 @@
 | --- | --- | --- |
 | `omnimind_migrator` | One-shot Alembic migrations | Owns schema objects and functions; credentials are mounted only in the migration container |
 | `omnimind_runtime` | Normal API queries | No superuser, `BYPASSRLS`, database/role creation, schema creation, or table ownership; tenant-scoped DML only |
+| `omnimind_worker` | Durable ingestion jobs | No superuser, `BYPASSRLS`, schema ownership, or direct global tenant access; job claim uses a restricted function and document access is tenant-scoped |
 | `omnimind_bootstrap` | Organization onboarding | Can execute only `omnimind_bootstrap_organization`; no direct table DML |
 | `omnimind_test` | Isolated automated test principal | Non-owner and no `BYPASSRLS`; same tenant policies apply |
 
@@ -13,7 +14,7 @@
 
 ## Tenant context and RLS
 
-Every current tenant-owned table has forced RLS: organizations, users, memberships, workspaces, API keys, audit events, knowledge bases, documents, and document chunks. Runtime tenant identity is derived by `omnimind_current_tenant()` from an active API-key ID and HMAC digest. The API sets both values with transaction-local `set_config(..., true)` after the restricted authentication function validates the key. Each transaction re-applies the key proof from request-scoped Session state; request teardown rolls back and clears that state. Commit and rollback reset PostgreSQL's local settings. A forged `omnimind.organization_id` value has no policy effect. Workspace-scoped keys are additionally restricted by `omnimind_current_workspace()` policies on workspaces, API keys, audit events, and knowledge bases; document policies inherit the allowed workspace through their knowledge base.
+Every current tenant-owned table has forced RLS: organizations, users, memberships, workspaces, API keys, audit events, knowledge bases, documents, document versions, document chunks, and ingestion jobs. Runtime tenant identity is derived by `omnimind_current_tenant()` from an active API-key ID and HMAC digest. The API sets both values with transaction-local `set_config(..., true)` after the restricted authentication function validates the key. The worker claim function returns one job and its organization; the worker sets a transaction-local organization context while processing that job. Runtime and worker contexts are accepted only for their respective database roles. Request teardown rolls back and clears session state; PostgreSQL local settings reset at transaction completion. A forged `omnimind.organization_id` value has no policy effect. Workspace-scoped keys are additionally restricted by `omnimind_current_workspace()` policies, while document policies inherit workspace scope through knowledge bases. The worker has column-level updates for lifecycle fields; version content identity fields are protected by grants and a database trigger.
 
 The migration role owns security-definer functions and has explicit all-row policies because `FORCE ROW LEVEL SECURITY` also subjects table owners to RLS. Runtime cannot alter those functions or policies. The organization bootstrap role has only `EXECUTE` on the provisioning function; it cannot read organizations or insert rows directly. The function atomically creates an organization, tenant-owned owner identity, membership, initial API key, and audit event.
 

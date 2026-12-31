@@ -3,6 +3,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    CheckConstraint,
     DateTime,
     ForeignKeyConstraint,
     Index,
@@ -182,6 +183,15 @@ class Document(Timestamped, Base):
         UniqueConstraint("organization_id", "id", name="uq_documents_org_id"),
         UniqueConstraint("knowledge_base_id", "checksum", name="uq_documents_kb_checksum"),
         ForeignKeyConstraint(
+            ["organization_id", "id", "current_version_id"],
+            [
+                "document_versions.organization_id",
+                "document_versions.document_id",
+                "document_versions.id",
+            ],
+            name="fk_documents_current_version",
+        ),
+        ForeignKeyConstraint(
             ["organization_id", "knowledge_base_id"],
             ["knowledge_bases.organization_id", "knowledge_bases.id"],
             ondelete="CASCADE",
@@ -200,17 +210,107 @@ class Document(Timestamped, Base):
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="queued")
     error_message: Mapped[str | None] = mapped_column(String(1000))
     metadata_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    current_version_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
+
+
+class DocumentVersion(Timestamped, Base):
+    __tablename__ = "document_versions"
+    __table_args__ = (
+        UniqueConstraint("document_id", "version_number", name="uq_document_versions_number"),
+        UniqueConstraint(
+            "organization_id", "document_id", "id", name="uq_document_versions_scope_id"
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "document_id"],
+            ["documents.organization_id", "documents.id"],
+            ondelete="CASCADE",
+            name="fk_document_versions_org_document",
+        ),
+        CheckConstraint("version_number > 0", name="ck_document_versions_positive_number"),
+        CheckConstraint(
+            "processing_generation > 0", name="ck_document_versions_positive_generation"
+        ),
+        Index("ix_document_versions_org_document", "organization_id", "document_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    document_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    version_number: Mapped[int] = mapped_column(nullable=False)
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(120), nullable=False)
+    checksum: Mapped[str] = mapped_column(String(64), nullable=False)
+    object_key: Mapped[str] = mapped_column(String(600), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="queued")
+    error_message: Mapped[str | None] = mapped_column(String(1000))
+    processing_generation: Mapped[int] = mapped_column(nullable=False, default=1)
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+
+
+class IngestionJob(Timestamped, Base):
+    __tablename__ = "ingestion_jobs"
+    __table_args__ = (
+        UniqueConstraint(
+            "document_version_id", "generation", name="uq_ingestion_jobs_version_generation"
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "document_id", "document_version_id"],
+            [
+                "document_versions.organization_id",
+                "document_versions.document_id",
+                "document_versions.id",
+            ],
+            ondelete="CASCADE",
+            name="fk_ingestion_jobs_version",
+        ),
+        CheckConstraint(
+            "state IN ('queued', 'processing', 'completed', 'failed')",
+            name="ck_ingestion_jobs_state",
+        ),
+        CheckConstraint("attempt_count >= 0", name="ck_ingestion_jobs_attempt_count"),
+        CheckConstraint("max_attempts > 0", name="ck_ingestion_jobs_max_attempts"),
+        Index("ix_ingestion_jobs_claim", "state", "available_at", "created_at"),
+        Index("ix_ingestion_jobs_org_document", "organization_id", "document_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    document_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    document_version_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    generation: Mapped[int] = mapped_column(nullable=False)
+    state: Mapped[str] = mapped_column(String(24), nullable=False, default="queued")
+    attempt_count: Mapped[int] = mapped_column(nullable=False, default=0)
+    max_attempts: Mapped[int] = mapped_column(nullable=False, default=5)
+    available_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    locked_by: Mapped[str | None] = mapped_column(String(120))
+    last_error: Mapped[str | None] = mapped_column(String(1000))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class DocumentChunk(Base):
     __tablename__ = "document_chunks"
     __table_args__ = (
-        UniqueConstraint("document_id", "chunk_index", name="uq_document_chunks_order"),
         ForeignKeyConstraint(
             ["organization_id", "document_id"],
             ["documents.organization_id", "documents.id"],
             ondelete="CASCADE",
             name="fk_document_chunks_org_document",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "document_id", "document_version_id"],
+            [
+                "document_versions.organization_id",
+                "document_versions.document_id",
+                "document_versions.id",
+            ],
+            ondelete="CASCADE",
+            name="fk_document_chunks_version",
+        ),
+        UniqueConstraint(
+            "document_version_id", "chunk_index", name="uq_document_chunks_version_order"
         ),
         Index("ix_document_chunks_org_document", "organization_id", "document_id"),
         Index(
@@ -223,6 +323,7 @@ class DocumentChunk(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     organization_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     document_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    document_version_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     chunk_index: Mapped[int] = mapped_column(nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     metadata_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)

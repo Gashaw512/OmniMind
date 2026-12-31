@@ -19,10 +19,10 @@ Teams otherwise repeat the work of storing, extracting, authorizing, and searchi
 | --- | --- |
 | PostgreSQL tenant isolation and scoped API keys | Durable/retryable ingestion workers and object storage adapters |
 | Knowledge bases and PDF, DOCX, TXT, Markdown, CSV, XLSX upload | Website and read-only database connectors |
-| Background extraction and chunking, keyword retrieval | Semantic/hybrid retrieval, assistants, model gateway, grounded chat |
+| PostgreSQL job queue, retrying worker, immutable document versions, keyword retrieval | Semantic/hybrid retrieval, assistants, model gateway, grounded chat |
 | OpenAPI, Docker Compose configuration | Python/TypeScript SDKs and chat widget |
 
-The package metadata is `0.1.0`, but this checkout has no release tag; treat the project as pre-release. The document worker currently runs as an API background task. It is useful for local integration and small files; it is not a durable queue. See the [roadmap](docs/roadmap/ROADMAP.md) for milestone state and [security review](docs/security/TENANCY_SECURITY_REVIEW.md) for verification evidence.
+The package metadata is `0.1.0`, but this checkout has no release tag; treat the project as pre-release. Ingestion jobs are committed to PostgreSQL with the document version and processed by a separate worker; Docker verification remains pending. See the [roadmap](docs/roadmap/ROADMAP.md) for milestone state and [security review](docs/security/TENANCY_SECURITY_REVIEW.md) for verification evidence.
 
 ## Architecture
 
@@ -31,8 +31,9 @@ flowchart LR
   App[Existing application] -->|Bearer API key| API[OmniMind REST API]
   API --> DB[(PostgreSQL with RLS)]
   API --> Files[Local object store]
-  API --> Job[Document extraction and chunking]
-  Job --> DB
+  API -->|transactional version + job| DB
+  Worker[Ingestion worker] -->|claim + tenant-scoped processing| DB
+  Worker --> Files
   App -->|keyword search| API
 ```
 
@@ -65,18 +66,23 @@ curl -X POST http://localhost:8000/v1/knowledge-bases/KB_ID/documents \
 sequenceDiagram
   participant Client as Existing application
   participant API as OmniMind API
+  participant Worker as Ingestion worker
   participant DB as PostgreSQL
+  participant Files as Shared file volume
   Client->>API: Upload document (knowledge:write)
-  API->>DB: Save tenant-owned document as queued
+  API->>Files: Store original under tenant path
+  API->>DB: Save version and durable job atomically
   API-->>Client: 202 + document status
-  API->>API: Extract, normalize, chunk
-  API->>DB: Save chunks and completed status
+  Worker->>DB: Claim job with a lease
+  Worker->>Files: Read original
+  Worker->>Worker: Extract, normalize, chunk
+  Worker->>DB: Save version chunks and processing status
   Client->>API: Search (search:read)
   API->>DB: Tenant and workspace scoped full-text query
   API-->>Client: Ranked text chunks with document IDs
 ```
 
-RLS derives tenant context from the authenticated API key. Search results only include completed documents visible to that key. The current retrieval strategy is PostgreSQL full-text search; answers, embeddings, and assistant chat are not implemented yet.
+RLS derives API tenant context from the authenticated API key and worker context from the organization on a claimed job. Search returns chunks from the successfully published document version. The current retrieval strategy is PostgreSQL full-text search; answers, embeddings, and assistant chat are not implemented yet.
 
 ## Stack and repository
 
@@ -87,7 +93,7 @@ RLS derives tenant context from the authenticated API key. Search results only i
 | Request admission | Redis-backed rate limiting |
 | Document processing | PDF, DOCX, TXT, Markdown, CSV, XLSX extraction and chunking |
 | Search | PostgreSQL full-text search with a GIN index |
-| Local deployment | Docker Compose; PostgreSQL, Redis, API and a local file volume |
+| Local deployment | Docker Compose; PostgreSQL, Redis, API, worker and a shared persistent file volume |
 
 ```text
 apps/api/                 REST API and request handling
@@ -99,7 +105,7 @@ tests/                    Unit and PostgreSQL integration tests
 docs/                     API, architecture, deployment, security, community
 ```
 
-The current modular monolith has no standalone worker or frontend. Connectors, SDKs, and model providers are not present in the repository.
+The worker is a separate process inside the modular monolith; there is no frontend. Connectors, SDKs, and model providers are not present in the repository.
 
 ## Security and self-hosting
 

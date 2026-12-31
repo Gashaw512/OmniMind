@@ -27,7 +27,7 @@ Each milestone is issue-ready. Keep work in the modular monolith until a measure
 - **Tasks:** tenant-scoped storage, validation, extraction, normalization, chunking, configurable embeddings, retryable idempotent jobs, status and errors.
 - **Dependencies:** M1, object storage and worker decisions.
 - **Deliverables:** knowledge-base CRUD, PDF/DOCX/TXT/Markdown/CSV/XLSX upload, extraction, chunking, status, reindex/delete, and tenant-scoped keyword search.
-- **Current implementation:** local object store and FastAPI background task; no durable queue, automatic retry, embedding, or document-version history yet.
+- **Current implementation:** PostgreSQL-backed ingestion jobs with a separate polling worker, leases, bounded retry backoff, immutable uploaded revisions, and version-specific chunks. Docker and worker-role integration verification remain pending.
 - **Acceptance:** duplicate requests are idempotent, failed stages are observable and retryable, stored paths carry tenant ownership.
 - **Tests required:** malicious files, parser limits, retry behavior, tenant path isolation, version history.
 

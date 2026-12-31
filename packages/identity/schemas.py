@@ -107,6 +107,20 @@ class DocumentRead(BaseModel):
     updated_at: datetime
 
 
+class DocumentVersionRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    document_id: UUID
+    version_number: int
+    filename: str
+    content_type: str
+    checksum: str
+    status: str
+    error_message: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
 class SearchRequest(BaseModel):
     query: str = Field(min_length=1, max_length=2000)
     knowledge_base_ids: list[UUID] = Field(default_factory=list, max_length=50)

@@ -31,7 +31,7 @@ curl -X POST http://localhost:8000/v1/knowledge-bases/KB_ID/documents \
   -F 'file=@refund-policy.pdf'
 ```
 
-The upload returns HTTP 202 and a document ID. Poll `GET /v1/documents/{document_id}` until status is `completed` or `failed`. Search indexed content:
+The upload returns HTTP 202 and a document ID. The Compose worker processes the persisted job; poll `GET /v1/documents/{document_id}` until status is `completed` or `failed`. Search indexed content:
 
 ```bash
 curl -X POST http://localhost:8000/v1/retrieval/search \

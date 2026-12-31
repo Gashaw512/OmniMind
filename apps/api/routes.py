@@ -9,21 +9,20 @@ from uuid import UUID, uuid4
 
 from fastapi import (
     APIRouter,
-    BackgroundTasks,
     Depends,
     File,
+    Form,
     Header,
     HTTPException,
     UploadFile,
     status,
 )
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from packages.core.config import get_settings
 from packages.core.database import (
-    SessionLocal,
     bind_api_key,
     clear_tenant,
     get_bootstrap_session,
@@ -36,6 +35,8 @@ from packages.identity.models import (
     AuditEvent,
     Document,
     DocumentChunk,
+    DocumentVersion,
+    IngestionJob,
     KnowledgeBase,
     Organization,
     Workspace,
@@ -46,6 +47,7 @@ from packages.identity.schemas import (
     ApiKeyRead,
     ApiKeySecretCreated,
     DocumentRead,
+    DocumentVersionRead,
     KnowledgeBaseCreate,
     KnowledgeBaseRead,
     OrganizationCreate,
@@ -59,8 +61,6 @@ from packages.identity.schemas import (
 )
 from packages.knowledge.ingestion import (
     SUPPORTED_EXTENSIONS,
-    extract_text,
-    split_chunks,
 )
 from packages.knowledge.storage import LocalObjectStore
 
@@ -129,47 +129,6 @@ def _key_read(record: ApiKey) -> ApiKeyRead:
         last_used_at=record.last_used_at,
         created_at=record.created_at,
     )
-
-
-def process_document(api_key_id: UUID, key_digest: str, document_id: UUID) -> None:
-    """Run extraction in a fresh tenant-bound session after the upload response is sent."""
-    session = SessionLocal()
-    try:
-        bind_api_key(session, api_key_id, key_digest)
-        document = session.get(Document, document_id)
-        if document is None:
-            return
-        document.status = "processing"
-        document.error_message = None
-        session.commit()
-        try:
-            raw = object_store.get(document.object_key)
-            content = extract_text(document.filename, raw)
-            chunks = split_chunks(content)
-            session.execute(delete(DocumentChunk).where(DocumentChunk.document_id == document.id))
-            session.add_all(
-                DocumentChunk(
-                    organization_id=document.organization_id,
-                    document_id=document.id,
-                    chunk_index=index,
-                    content=chunk,
-                    metadata_json={"filename": document.filename},
-                )
-                for index, chunk in enumerate(chunks)
-            )
-            document.status = "completed" if chunks else "failed"
-            document.error_message = None if chunks else "No extractable text was found"
-            session.commit()
-        except Exception:
-            session.rollback()
-            document = session.get(Document, document_id)
-            if document is not None:
-                document.status = "failed"
-                document.error_message = "Document extraction or indexing failed"
-                session.commit()
-    finally:
-        clear_tenant(session)
-        session.close()
 
 
 @router.get("/organizations", response_model=list[OrganizationRead])
@@ -328,8 +287,8 @@ def list_knowledge_bases(
 )
 async def upload_document(
     knowledge_base_id: UUID,
-    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
+    document_id: UUID | None = Form(default=None),
     context: tuple[Principal, Session] = Depends(_tenant_session_with_db),
 ) -> DocumentRead:
     principal, session = context
@@ -368,16 +327,54 @@ async def upload_document(
             status_code=415, detail="File content does not match Office document type"
         )
     checksum = hashlib.sha256(data).hexdigest()
-    existing = session.scalar(
-        select(Document).where(
-            Document.knowledge_base_id == knowledge_base_id,
-            Document.checksum == checksum,
+    document = None
+    if document_id is not None:
+        document = session.scalar(
+            select(Document).where(
+                Document.id == document_id,
+                Document.organization_id == principal.organization_id,
+                Document.knowledge_base_id == knowledge_base_id,
+            )
         )
-    )
-    if existing is not None:
-        return DocumentRead.model_validate(existing)
-    document_id = uuid4()
-    object_key = object_store.put(principal.organization_id, document_id, data)
+        if document is None:
+            raise HTTPException(status_code=404, detail="Document not found")
+        if document.checksum == checksum:
+            return DocumentRead.model_validate(document)
+        duplicate = session.scalar(
+            select(Document.id).where(
+                Document.knowledge_base_id == knowledge_base_id,
+                Document.checksum == checksum,
+                Document.id != document.id,
+            )
+        )
+        if duplicate is not None:
+            raise HTTPException(
+                status_code=409, detail="Identical content already exists as another document"
+            )
+        version_number = (
+            int(
+                session.scalar(
+                    select(func.coalesce(func.max(DocumentVersion.version_number), 0)).where(
+                        DocumentVersion.document_id == document.id
+                    )
+                )
+                or 0
+            )
+            + 1
+        )
+    else:
+        document = session.scalar(
+            select(Document).where(
+                Document.knowledge_base_id == knowledge_base_id,
+                Document.checksum == checksum,
+            )
+        )
+        if document is not None:
+            return DocumentRead.model_validate(document)
+        version_number = 1
+        document_id = uuid4()
+    version_id = uuid4()
+    object_key = object_store.put(principal.organization_id, version_id, data)
     suffix_mime = {
         ".pdf": "application/pdf",
         ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -387,17 +384,48 @@ async def upload_document(
         ".md": "text/markdown",
         ".markdown": "text/markdown",
     }
-    document = Document(
-        id=document_id,
+    if document is None:
+        document = Document(
+            id=document_id,
+            organization_id=principal.organization_id,
+            knowledge_base_id=knowledge_base_id,
+            filename=filename,
+            content_type=suffix_mime[suffix],
+            checksum=checksum,
+            object_key=object_key,
+            status="queued",
+        )
+        session.add(document)
+    else:
+        document.filename = filename
+        document.content_type = suffix_mime[suffix]
+        document.checksum = checksum
+        document.object_key = object_key
+        document.status = "queued"
+        document.error_message = None
+    version = DocumentVersion(
+        id=version_id,
         organization_id=principal.organization_id,
-        knowledge_base_id=knowledge_base_id,
+        document_id=document.id,
+        version_number=version_number,
         filename=filename,
         content_type=suffix_mime[suffix],
         checksum=checksum,
         object_key=object_key,
         status="queued",
+        processing_generation=1,
     )
-    session.add(document)
+    session.add(version)
+    session.add(
+        IngestionJob(
+            organization_id=principal.organization_id,
+            document_id=document.id,
+            document_version_id=version.id,
+            generation=version.processing_generation,
+            state="queued",
+            max_attempts=settings.ingestion_max_attempts,
+        )
+    )
     session.add(
         AuditEvent(
             organization_id=principal.organization_id,
@@ -406,7 +434,7 @@ async def upload_document(
             action="document.uploaded",
             resource_type="document",
             resource_id=document.id,
-            details={"filename": filename, "checksum": checksum},
+            details={"filename": filename, "checksum": checksum, "version": version_number},
         )
     )
     try:
@@ -416,17 +444,7 @@ async def upload_document(
         object_store.delete(object_key)
         raise
     session.refresh(document)
-    background_tasks.add_task(
-        process_document, principal.api_key_id, _get_request_digest(session), document.id
-    )
     return DocumentRead.model_validate(document)
-
-
-def _get_request_digest(session: Session) -> str:
-    digest = session.info.get("api_key_digest")
-    if not isinstance(digest, str):
-        raise RuntimeError("Authenticated database context is missing")
-    return digest
 
 
 @router.get("/knowledge-bases/{knowledge_base_id}/documents", response_model=list[DocumentRead])
@@ -466,10 +484,27 @@ def get_document(
     return DocumentRead.model_validate(document)
 
 
+@router.get("/documents/{document_id}/versions", response_model=list[DocumentVersionRead])
+def list_document_versions(
+    document_id: UUID,
+    context: tuple[Principal, Session] = Depends(_tenant_session_with_db),
+) -> list[DocumentVersionRead]:
+    principal, session = context
+    _require_scope(principal, "knowledge:read")
+    document = session.get(Document, document_id)
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    versions = session.scalars(
+        select(DocumentVersion)
+        .where(DocumentVersion.document_id == document.id)
+        .order_by(DocumentVersion.version_number.desc())
+    ).all()
+    return [DocumentVersionRead.model_validate(version) for version in versions]
+
+
 @router.post("/documents/{document_id}/reindex", response_model=DocumentRead, status_code=202)
 def reindex_document(
     document_id: UUID,
-    background_tasks: BackgroundTasks,
     context: tuple[Principal, Session] = Depends(_tenant_session_with_db),
 ) -> DocumentRead:
     principal, session = context
@@ -477,8 +512,29 @@ def reindex_document(
     document = session.get(Document, document_id)
     if document is None:
         raise HTTPException(status_code=404, detail="Document not found")
+    version = session.scalar(
+        select(DocumentVersion)
+        .where(DocumentVersion.document_id == document.id)
+        .order_by(DocumentVersion.version_number.desc())
+        .limit(1)
+    )
+    if version is None:
+        raise HTTPException(status_code=409, detail="Document has no stored version")
+    version.processing_generation += 1
+    version.status = "queued"
+    version.error_message = None
     document.status = "queued"
     document.error_message = None
+    session.add(
+        IngestionJob(
+            organization_id=principal.organization_id,
+            document_id=document.id,
+            document_version_id=version.id,
+            generation=version.processing_generation,
+            state="queued",
+            max_attempts=settings.ingestion_max_attempts,
+        )
+    )
     session.add(
         AuditEvent(
             organization_id=principal.organization_id,
@@ -496,9 +552,6 @@ def reindex_document(
     )
     session.commit()
     session.refresh(document)
-    background_tasks.add_task(
-        process_document, principal.api_key_id, _get_request_digest(session), document.id
-    )
     return DocumentRead.model_validate(document)
 
 
@@ -512,7 +565,11 @@ def delete_document(
     document = session.get(Document, document_id)
     if document is None:
         raise HTTPException(status_code=404, detail="Document not found")
-    object_key = document.object_key
+    object_keys = session.scalars(
+        select(DocumentVersion.object_key).where(DocumentVersion.document_id == document.id)
+    ).all()
+    if not object_keys:
+        object_keys = [document.object_key]
     workspace_id = session.scalar(
         select(KnowledgeBase.workspace_id).where(KnowledgeBase.id == document.knowledge_base_id)
     )
@@ -529,7 +586,8 @@ def delete_document(
     )
     session.delete(document)
     session.commit()
-    object_store.delete(object_key)
+    for object_key in object_keys:
+        object_store.delete(object_key)
 
 
 @router.post("/retrieval/search", response_model=SearchResponse)
@@ -550,10 +608,12 @@ def search_knowledge(
     query_vector = func.plainto_tsquery("simple", payload.query)
     rank = func.ts_rank_cd(func.to_tsvector("simple", DocumentChunk.content), query_vector)
     query = (
-        select(DocumentChunk, Document, rank.label("score"))
+        select(DocumentChunk, Document, DocumentVersion, rank.label("score"))
         .join(Document, Document.id == DocumentChunk.document_id)
+        .join(DocumentVersion, DocumentVersion.id == DocumentChunk.document_version_id)
         .where(
-            Document.status == "completed",
+            Document.current_version_id == DocumentVersion.id,
+            DocumentVersion.status == "completed",
             func.to_tsvector("simple", DocumentChunk.content).op("@@")(query_vector),
         )
     )
@@ -565,13 +625,15 @@ def search_knowledge(
             SearchResult(
                 document_id=document.id,
                 knowledge_base_id=document.knowledge_base_id,
-                filename=document.filename,
+                filename=version.filename,
                 chunk_id=chunk.id,
                 chunk_index=chunk.chunk_index,
                 content=chunk.content,
                 score=float(score),
             )
-            for chunk, document, score in cast(list[tuple[DocumentChunk, Document, float]], rows)
+            for chunk, document, version, score in cast(
+                list[tuple[DocumentChunk, Document, DocumentVersion, float]], rows
+            )
         ]
     )
 

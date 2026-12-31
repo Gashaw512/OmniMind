@@ -21,7 +21,7 @@ python -m pip install -e ".[dev]"
 docker compose up --build -d
 ```
 
-Compose starts PostgreSQL and Redis, runs migrations with the migration role, and starts the API. OpenAPI is at `http://localhost:8000/v1/docs`. Uploaded files are stored in the `omnimind_files` named volume.
+Compose starts PostgreSQL and Redis, runs migrations with the migration role, then starts the API and ingestion worker. The worker has a separate database role and shares the `omnimind_files` named volume with the API. OpenAPI is at `http://localhost:8000/v1/docs`.
 
 ## Run the PostgreSQL test suite
 
@@ -47,4 +47,4 @@ If tests skip, check that the URL variables are set before pytest starts. Postgr
 - **Missing roles:** the init script runs only when PostgreSQL first initializes an empty volume. Existing volumes require DBA role provisioning; deleting a volume destroys its data.
 - **Alembic role errors:** migrations must use `OMNIMIND_MIGRATION_DATABASE_URL`, not the runtime URL.
 - **Bootstrap or key errors:** use distinct development values for bootstrap credential and HMAC pepper; keep them outside source control.
-- **Upload stays queued or fails:** inspect document status; the current in-process task is not durable across API restart.
+- **Upload stays queued:** check `docker compose ps` and `docker compose logs worker`; jobs persist in PostgreSQL until a worker claims them. Expired worker leases become retryable.

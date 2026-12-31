@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     )
     bootstrap_database_url: str = ""
     migration_database_url: str = ""
+    worker_database_url: str = ""
     bootstrap_api_key: str = ""
     api_key_pepper: str = ""
     redis_url: str = "redis://localhost:6379/0"
@@ -21,6 +22,9 @@ class Settings(BaseSettings):
     cors_origins: list[str] = []
     storage_path: str = ".omnimind-data"
     max_upload_bytes: int = 25 * 1024 * 1024
+    ingestion_max_attempts: int = 5
+    ingestion_lease_seconds: int = 300
+    ingestion_poll_interval_seconds: float = 1.0
 
     @model_validator(mode="after")
     def validate_security_settings(self) -> "Settings":
@@ -37,6 +41,12 @@ class Settings(BaseSettings):
             raise ValueError("Rate limit values must be positive")
         if self.max_upload_bytes < 1:
             raise ValueError("Upload size limit must be positive")
+        if self.ingestion_max_attempts < 1:
+            raise ValueError("Ingestion retry limit must be positive")
+        if not 30 <= self.ingestion_lease_seconds <= 3600:
+            raise ValueError("Ingestion lease must be between 30 and 3600 seconds")
+        if not 0.1 <= self.ingestion_poll_interval_seconds <= 60:
+            raise ValueError("Ingestion polling interval must be between 0.1 and 60 seconds")
         return self
 
 

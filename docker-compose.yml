@@ -9,6 +9,7 @@ services:
       OMNIMIND_RUNTIME_PASSWORD: ${OMNIMIND_RUNTIME_PASSWORD:-local-runtime-only-change-this}
       OMNIMIND_BOOTSTRAP_DB_PASSWORD: ${OMNIMIND_BOOTSTRAP_DB_PASSWORD:-local-bootstrap-only-change-this}
       OMNIMIND_TEST_DB_PASSWORD: ${OMNIMIND_TEST_DB_PASSWORD:-local-test-only-change-this}
+      OMNIMIND_WORKER_DB_PASSWORD: ${OMNIMIND_WORKER_DB_PASSWORD:-local-worker-only-change-this}
     ports: ["5432:5432"]
     volumes:
       - postgres_data:/var/lib/postgresql/data
@@ -61,11 +62,39 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
+
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=2)"]
       interval: 10s
       timeout: 3s
       retries: 10
+
+  worker:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    command: ["python", "-m", "apps.worker.main"]
+    environment:
+      OMNIMIND_ENVIRONMENT: development
+      OMNIMIND_WORKER_DATABASE_URL: postgresql+psycopg://omnimind_worker:${OMNIMIND_WORKER_DB_PASSWORD:-local-worker-only-change-this}@postgres:5432/omnimind
+      OMNIMIND_STORAGE_PATH: /var/lib/omnimind/objects
+      OMNIMIND_INGESTION_MAX_ATTEMPTS: ${OMNIMIND_INGESTION_MAX_ATTEMPTS:-5}
+      OMNIMIND_INGESTION_LEASE_SECONDS: ${OMNIMIND_INGESTION_LEASE_SECONDS:-300}
+      OMNIMIND_INGESTION_POLL_INTERVAL_SECONDS: ${OMNIMIND_INGESTION_POLL_INTERVAL_SECONDS:-1}
+    volumes:
+      - omnimind_files:/var/lib/omnimind/objects
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    stop_grace_period: 1m
+    healthcheck:
+      test: ["CMD", "python", "-m", "apps.worker.healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
 
 volumes:
   postgres_data:
