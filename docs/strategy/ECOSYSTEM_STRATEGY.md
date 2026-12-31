@@ -6,10 +6,10 @@ Keep one repository while the central API, tenancy policy, schemas, and migratio
 
 | Area | Long-term responsibility | Current state |
 | --- | --- | --- |
-| **OmniMind Core** | API, identity, tenancy, knowledge lifecycle, retrieval, model gateway, grounded responses | API identity/tenancy, document upload and keyword retrieval exist; model and assistant runtime do not |
+| **OmniMind Core** | API, identity, tenancy, knowledge lifecycle, retrieval, model gateway, grounded responses | API identity/tenancy, durable document processing, and keyword retrieval exist; model and assistant runtime do not |
 | **OmniMind Connectors** | Document stores, websites, databases, REST APIs, and enterprise systems | No connector framework or connector implementation yet |
 | **OmniMind SDKs** | Typed language clients over stable public APIs | No SDK package exists; the desired `omnimind` and `@omnimind/sdk` names have not been checked for registry availability |
-| **OmniMind Examples** | Small integrations and reference applications | No maintained integration examples currently exist |
+| **OmniMind Examples** | Small integrations and reference applications | The quickstart and sample policy demonstrate document upload and keyword search; no maintained host-application integration example exists yet |
 | **OmniMind Community** | Proposals, issue triage, contribution, maintainer coordination | Repository templates/docs are present; GitHub Discussions and remote labels/settings remain unverified |
 
 ## Recommended monorepo shape

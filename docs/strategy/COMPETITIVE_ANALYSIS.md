@@ -16,7 +16,7 @@
 
 ## Where there may be room
 
-Many tools cover parts of this workflow. The opportunity is not “we support RAG too.” It is a coherent **knowledge API for an application that already exists**: organizations and workspaces, secrets/scopes, permission-before-retrieval, explicit source bindings, evidence metadata, self-hosted deployment, and predictable client libraries. Those traits are design direction today; only tenant-scoped document search and the identity foundation are implemented.
+Many tools cover parts of this workflow. The opportunity is not “we support RAG too.” It is a coherent **knowledge API for an application that already exists**: organizations and workspaces, scoped credentials, permission-before-retrieval, explicit source bindings, evidence metadata, self-hosted deployment, and predictable client libraries. The current implementation provides tenant-scoped document upload, durable processing, and keyword retrieval. It does not yet accept trusted end-user authorization context, enforce resource ACLs, connect external sources, or generate assistant answers. The broader differentiation remains a hypothesis to validate, not a current product advantage.
 
 Potential differentiators to prove with working product:
 

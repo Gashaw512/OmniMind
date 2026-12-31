@@ -11,11 +11,11 @@ Keep the MIT core useful for self-hosted deployments. Do not gate tenant isolati
 3. **Professional integration services:** help teams connect their existing identity, data, and application authorization without taking over those systems.
 4. **Optional enterprise operations:** dedicated deployments, advanced administration, audit export/retention controls, and SSO once these are implemented and supportable.
 
-Do not price or sell these features now: no managed cloud, SSO, compliance posture, enterprise analytics, or production support operation exists in the repository.
+These are options for validation, not current offerings. The repository has no managed cloud, SSO, enterprise analytics, or production support operation, and no compliance posture is claimed. Validate deployment, security, support cost, and customer demand before publishing plans or pricing.
 
 ## Trust and licensing
 
-Keep MIT for the core. MIT permits commercial use, modification, and competing hosted offerings; that openness is a community benefit and a real business trade-off. Avoid an open-core split that removes essential security or integration capabilities. Commercial deployment services can be sold without changing the code license.
+Keep MIT for the core. MIT permits commercial use, modification, and competing hosted offerings; that openness is a community benefit and a real business trade-off. Do not reserve tenant isolation, authorization correctness, or other essential safety controls for a paid tier. Deployment and integration services can be offered without changing the code license.
 
 The OmniMind name/logo can have a separate trademark policy, but no trademark policy or rights are claimed here. Before using a trademark to distinguish official hosted services, obtain legal advice about mark ownership, contributor rights, third-party assets, and applicable jurisdictions. Do not add a CLA or change licenses without founder approval and legal review.
 

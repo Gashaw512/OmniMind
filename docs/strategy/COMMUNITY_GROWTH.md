@@ -1,11 +1,11 @@
 # Community growth
 
-Grow through developer success and useful contributions, not engagement campaigns. The first community milestone is a reproducible installation, a real document-search integration example, and maintainers who respond predictably.
+Grow through developer success and useful contributions, not engagement campaigns. The current repository has a document-to-keyword-search quickstart and a sample policy file. It does not yet have a maintained application integration example or SDK. The next community milestone is a reproducible install and an example that demonstrates how an existing backend can call the API while retaining its own user authorization.
 
 ## Practical program
 
 - Keep the quickstart runnable and time it on a clean environment; publish measured setup time, not a target as if it were achieved.
-- Publish small examples that preserve the host application's authentication and database: FastAPI first, then TypeScript after the SDK exists.
+- Publish small examples that preserve the host application's authentication and database: a FastAPI integration first, then TypeScript after an SDK exists. Mark the host application's authorization responsibility clearly until trusted end-user context is implemented.
 - Label scoped bugs and docs fixes as `good first issue`; label work that needs an active maintainer as `help wanted`.
 - Welcome connector proposals with a template covering auth, rate limits, cursor/sync strategy, deletion, source permissions, tests, and secret handling.
 - Hold a monthly public roadmap/discussion update only when there is actual progress to report.
