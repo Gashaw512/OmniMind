@@ -2,7 +2,7 @@ name: Documentation
 
 on:
   push:
-    branches: [master]
+    branches: [master, docs/project-presentation]
     paths:
       - "README.md"
       - "docs/**"
@@ -44,7 +44,9 @@ jobs:
           path: site
 
   deploy:
-    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/docs/project-presentation')
     needs: build
     runs-on: ubuntu-latest
     environment:
