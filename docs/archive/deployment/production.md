@@ -12,4 +12,4 @@ Before a production deployment is evaluated, the operator must:
 - Add metrics/traces, alerting, worker backlog/retry monitoring, audit retention, and a credential rotation procedure.
 - Integrate host user/group/resource authorization before using search for principals with different document entitlements. Current search has organization/workspace and API-key scope controls only.
 
-See [self-hosted deployment](self-hosted.md) for the implemented process topology and configuration boundary. These are requirements and directions, not features that this repository currently provides.
+See the [current self-hosted deployment guide](../../deployment/self-hosted.md) for the implemented process topology and configuration boundary. These are requirements and directions, not features that this repository currently provides.

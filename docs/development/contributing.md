@@ -1,6 +1,6 @@
 # Contributing to OmniMind
 
-Read the root [contribution guide](../../CONTRIBUTING.md) and [governance](../../GOVERNANCE.md). The project is founder-led; large API, tenancy, license, and deployment changes should be discussed before implementation.
+The root [contribution guide](https://github.com/Gashaw512/OmniMind/blob/master/CONTRIBUTING.md) defines the contributor workflow and code expectations. [Governance](https://github.com/Gashaw512/OmniMind/blob/master/GOVERNANCE.md) describes project decision-making. These policies are maintained in the repository root.
 
 ## Before opening a pull request
 
@@ -21,4 +21,4 @@ Maintainers can provision the starter triage labels with GitHub CLI authenticati
 make labels-sync
 ```
 
-The script targets `Gashaw512/OmniMind` by default; set `GITHUB_REPOSITORY=owner/name` to target a fork. It creates or updates labels and changes remote repository metadata, so run it only when authorized to administer that repository. Label provisioning was not run as part of this code change.
+The script targets `Gashaw512/OmniMind` by default; set `GITHUB_REPOSITORY=owner/name` to target a fork. It creates or updates remote repository labels, so run it only when authorized to administer that repository.

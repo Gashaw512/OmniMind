@@ -1185,8 +1185,8 @@ External product claims are based on public documentation available on 31 Decemb
 1. [OmniMind repository and README](https://github.com/Gashaw512/OmniMind)
 2. [OmniMind architecture documentation](https://github.com/Gashaw512/OmniMind/tree/master/docs/architecture)
 3. [OmniMind security review](https://github.com/Gashaw512/OmniMind/tree/master/docs/security)
-4. [OmniMind roadmap](https://github.com/Gashaw512/OmniMind/tree/master/docs/roadmap)
-5. [OmniMind competitive analysis](https://github.com/Gashaw512/OmniMind/tree/master/docs/strategy/COMPETITIVE_ANALYSIS.md)
+4. [Current OmniMind roadmap](https://github.com/Gashaw512/OmniMind/blob/master/docs/project/roadmap.md)
+5. [Archived competitive analysis](https://github.com/Gashaw512/OmniMind/blob/master/docs/archive/strategy/COMPETITIVE_ANALYSIS.md)
 
 ### Competitor and ecosystem documentation
 6. [Onyx — Connectors](https://docs.onyx.app/overview/core_features/connectors)

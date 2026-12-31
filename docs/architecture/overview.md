@@ -56,4 +56,4 @@ flowchart LR
   Assistant -. validated provenance .-> Citations[Planned grounded answers and citations]
 ```
 
-These dashed components are roadmap work, not current interfaces. They should be added behind the API and existing package boundaries without making PostgreSQL, the current API, or self-hosted deployments depend on a frontend. See [module boundaries](modules.md), [security](security.md), and the [roadmap](../roadmap/ROADMAP.md).
+These dashed components are roadmap work, not current interfaces. They should be added behind the API and existing package boundaries without making PostgreSQL, the current API, or self-hosted deployments depend on a frontend. See [module boundaries](modules.md), the [security model](../security/model.md), and the [roadmap](../project/roadmap.md).

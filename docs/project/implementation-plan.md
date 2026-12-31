@@ -40,13 +40,13 @@ Each milestone is an outcome, not a date. Keep work in the modular monolith whil
 - **Acceptance:** restricted evidence is not returned to an unauthorized principal; invalid/missing context fails closed; revocation behavior has an explicit consistency point; tenant isolation remains unchanged.
 - **Tests required:** cross-user/group/resource denial, forged and expired context, permission revocation, cross-tenant access, and authorization-before-result checks against PostgreSQL.
 
-## M4 — Retrieval quality and grounded answers (partially implemented)
+## M4 — Retrieval quality and grounded answers (planned)
 
 - **Objective:** add retrieval options and evidence-grounded answer generation after the authorization boundary exists.
 - **Tasks:** retrieval evaluation, embedding profile/index compatibility, semantic and hybrid retrieval, filtering/reranking interfaces, provider gateway, citation validation, and abstention.
 - **Dependencies:** M2 and M3.
 - **Deliverables:** evidence retrieval with measured quality and a model-backed answer API.
-- **Current implementation:** PostgreSQL full-text keyword search only. Embeddings, vector search, hybrid ranking, generated answers, and answer citations do not exist.
+- **Current boundary:** PostgreSQL full-text keyword search exists in M2. Embeddings, vector search, hybrid ranking, generated answers, and answer citations do not exist.
 - **Acceptance:** authorization precedes model context construction; every generated citation maps to evidence actually returned by authorized retrieval; insufficient evidence abstains.
 - **Tests required:** retrieval evaluation, model/provider contract tests, malicious-document instruction tests, permission filtering, citation validation, abstention.
 
@@ -68,4 +68,4 @@ Each milestone is an outcome, not a date. Keep work in the modular monolith whil
 - **Acceptance:** SDK behavior matches the API contract and examples run against a local deployment.
 - **Tests required:** SDK unit/integration tests, API contract checks, full tenant security suite, deployment smoke test.
 
-Focused issue-ready contribution drafts are in the [community issue backlog](../community/ISSUE_BACKLOG.md). The next product milestone is trusted authorization context, not a chatbot or an unrestricted connector.
+Focused issue-ready contribution drafts are in the [community issue backlog](../community/ISSUE_BACKLOG.md). The next product milestone is trusted authorization context, followed by retrieval evaluation and production storage work.

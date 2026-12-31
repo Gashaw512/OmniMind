@@ -45,5 +45,5 @@ Redis supplies an atomic fixed-window rate limiter by client IP. Development has
 
 ## Verification state
 
-The complete local suite passed against an isolated PostgreSQL 18.1 cluster initialized with the repository's role bootstrap SQL and migrations: **25 passed, 1 skipped**. The skipped test needs Redis. The Compose pgvector/PostgreSQL 16 image and Redis-backed test have not yet been verified together; CI is configured for that run. The exact deployment image remains unverified until CI reports success.
+The latest recorded complete local suite passed against an isolated PostgreSQL 18.1 cluster initialized with the repository role bootstrap SQL and migrations: **25 passed, 1 skipped**. The skipped test needs Redis. The Compose PostgreSQL 16 image and Redis-backed test have not yet been verified together. See the [current project status](../project/status.md) for the verification boundary and the [tenancy security review](tenancy-review.md) for the finding-by-finding record.
 
