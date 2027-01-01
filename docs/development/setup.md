@@ -21,10 +21,10 @@ python3.12 -m venv .venv
 . .venv/bin/activate
 python --version  # Confirm the active environment uses Python 3.12 or later.
 python -m pip install -e '.[dev]'
-docker compose up --build --wait -d
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build --wait -d
 ```
 
-Compose is configured for PostgreSQL 16, Redis 7, migrations, the API, and the separate worker. Confirm `http://localhost:8000/v1/ready` returns `{"status":"ready"}` and open `http://localhost:8000/v1/docs`. The pinned Compose database and Redis integration have not yet been verified together. For an end-to-end document upload and keyword search, follow the [quickstart](../getting-started/quickstart.md).
+The development overlay publishes PostgreSQL and Redis on loopback for host-run tests and tools. Containers still connect over the Compose network using the `postgres` and `redis` service names. Compose starts PostgreSQL 16, Redis 7, migrations, the API, and the separate worker. Confirm `http://localhost:8000/v1/ready` returns `{"status":"ready"}` and open `http://localhost:8000/v1/docs`. The pinned Compose database and Redis integration have not yet been verified together. For an end-to-end document upload and keyword search, follow the [quickstart](../getting-started/quickstart.md).
 
 On PowerShell, create the environment with `py -3.12 -m venv .venv`, activate it with `.venv\Scripts\Activate.ps1`, and confirm `python --version` reports Python 3.12 or later. Use `Copy-Item .env.example .env` and the same `python -m pip install` and Compose commands. Docker Compose reads `.env` itself; host-run Python commands need variables in the PowerShell process. A simple loader for this plain `KEY=value` example file is:
 
@@ -43,7 +43,7 @@ Do not print the resulting environment or commit `.env`.
 The suite connects with distinct runtime, bootstrap, test, worker, and migration principals. It must use the `omnimind_test` database. First initialize the Compose database and Redis:
 
 ```bash
-docker compose up -d postgres redis
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres redis
 ```
 
 Load `.env` into the Bash process (`set -a; . ./.env; set +a`) or use the PowerShell loader above. In Bash, point migration to the test database and use test URLs for API and bootstrap connections:
