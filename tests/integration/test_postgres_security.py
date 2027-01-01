@@ -494,6 +494,17 @@ def test_organization_bootstrap_endpoint_is_scoped_and_returns_one_time_key(monk
         },
     )
     assert denied.status_code == 401
+    invalid = client.post(
+        "/v1/organizations",
+        headers={"X-OmniMind-Bootstrap-Key": "invalid-bootstrap-credential"},
+        json={
+            "name": "Invalid credential",
+            "slug": f"invalid-{uuid.uuid4().hex}",
+            "owner_email": "invalid@example.test",
+            "owner_name": "Invalid",
+        },
+    )
+    assert invalid.status_code == 401
     response = client.post(
         "/v1/organizations",
         headers={"X-OmniMind-Bootstrap-Key": get_settings().bootstrap_api_key},

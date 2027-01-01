@@ -20,6 +20,7 @@ def request(
     path: str,
     *,
     token: str | None = None,
+    bootstrap_key: str | None = None,
     payload: dict[str, object] | None = None,
     body: bytes | None = None,
     content_type: str | None = None,
@@ -28,6 +29,8 @@ def request(
     headers: dict[str, str] = {}
     if token is not None:
         headers["Authorization"] = f"Bearer {token}"
+    if bootstrap_key is not None:
+        headers["X-OmniMind-Bootstrap-Key"] = bootstrap_key
     if payload is not None:
         body = json.dumps(payload).encode("utf-8")
         content_type = "application/json"
@@ -82,7 +85,7 @@ def main() -> None:
         },
         content_type="application/json",
         expected_status=201,
-        token=bootstrap_key,
+        bootstrap_key=bootstrap_key,
     )
     owner_key = str(organization["api_key"])
     organization_record = cast(dict[str, object], organization["organization"])
