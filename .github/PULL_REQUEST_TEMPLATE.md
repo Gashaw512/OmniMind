@@ -1,19 +1,34 @@
-## Summary
+## Problem
 
-Describe the user-visible behavior or maintenance change.
+What problem does this change solve?
+
+## Change
+
+What did you change, and what is the user-facing impact?
+
+## Compatibility and operations
+
+Describe public API or configuration compatibility, migration requirements, and operational effects. Write “None” when not applicable.
+
+## Security
+
+Describe effects on authentication, authorization, tenancy, database permissions, input handling, secrets, and data exposure. Write “None” when not applicable.
 
 ## Verification
 
-- [ ] Tests added or updated for changed behavior
+List exact commands and the results you observed. Do not mark a check as passing unless you ran it.
+
+- [ ] Relevant unit or regression tests
+- [ ] PostgreSQL-backed integration and tenant-isolation tests, when applicable
 - [ ] `ruff format --check .`
 - [ ] `ruff check .`
 - [ ] `mypy apps packages`
-- [ ] Relevant tests run (include exact command and result)
-- [ ] Documentation and roadmap updated where needed
+- [ ] `python -m pip check`
 
-## Security and operations
+```text
+Commands and results:
+```
 
-- [ ] Tenant ownership and authorization remain enforced
-- [ ] Database changes include an Alembic migration
-- [ ] No secrets, customer data, or generated local files are included
-- [ ] Migration, storage, background-job, and deployment effects are described
+## Documentation
+
+List relevant documentation or changelog changes, or explain why none are needed.
