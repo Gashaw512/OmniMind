@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
 
+from apps.api.body_limits import UploadRequestBodyLimitMiddleware
 from apps.api.routes import router
 from packages.core.config import get_settings
 from packages.core.rate_limit import RateLimitUnavailable, limiter
@@ -102,6 +103,12 @@ async def request_context(request: Request, call_next: RequestResponseEndpoint) 
         },
     )
     return response
+
+
+app.add_middleware(
+    UploadRequestBodyLimitMiddleware,
+    max_upload_bytes=settings.max_upload_bytes,
+)
 
 
 @app.exception_handler(HTTPException)
