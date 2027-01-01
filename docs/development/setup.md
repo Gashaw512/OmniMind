@@ -6,6 +6,10 @@
 - Docker Compose v2 (recommended for PostgreSQL and Redis)
 - Git
 
+On Ubuntu, check `python3.12 --version` before creating the environment. `python3` may resolve to an older system interpreter; the project requires Python 3.12 or later. If Python 3.12 is not installed, install it and the matching `venv` support for your Ubuntu release first.
+
+If you already activated a `.venv` created with Python 3.10 or another older version, deactivate it and replace that generated environment before continuing. A virtual environment keeps the Python version it was created with; activating it does not upgrade it.
+
 ## Clone, configure, and run
 
 ```bash
@@ -13,15 +17,16 @@ git clone https://github.com/Gashaw512/OmniMind.git
 cd OmniMind
 cp .env.example .env
 # Edit .env and replace all placeholder passwords and both random secret values.
-python -m venv .venv
+python3.12 -m venv .venv
 . .venv/bin/activate
+python --version  # Confirm the active environment uses Python 3.12 or later.
 python -m pip install -e '.[dev]'
 docker compose up --build --wait -d
 ```
 
 Compose is configured for PostgreSQL 16, Redis 7, migrations, the API, and the separate worker. Confirm `http://localhost:8000/v1/ready` returns `{"status":"ready"}` and open `http://localhost:8000/v1/docs`. The pinned Compose database and Redis integration have not yet been verified together. For an end-to-end document upload and keyword search, follow the [quickstart](../getting-started/quickstart.md).
 
-On PowerShell, use `Copy-Item .env.example .env`, `.venv\Scripts\Activate.ps1`, and the same `python -m pip install` and Compose commands. Docker Compose reads `.env` itself; host-run Python commands need variables in the PowerShell process. A simple loader for this plain `KEY=value` example file is:
+On PowerShell, create the environment with `py -3.12 -m venv .venv`, activate it with `.venv\Scripts\Activate.ps1`, and confirm `python --version` reports Python 3.12 or later. Use `Copy-Item .env.example .env` and the same `python -m pip install` and Compose commands. Docker Compose reads `.env` itself; host-run Python commands need variables in the PowerShell process. A simple loader for this plain `KEY=value` example file is:
 
 ```powershell
 Get-Content .env | ForEach-Object {
