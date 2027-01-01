@@ -5,6 +5,61 @@ on:
 permissions:
   contents: read
 jobs:
+  docker-compose-smoke:
+    name: Docker Compose full-stack smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OMNIMIND_ADMIN_PASSWORD: ci-smoke-admin-password
+      OMNIMIND_MIGRATION_PASSWORD: ci-smoke-migration-password
+      OMNIMIND_RUNTIME_PASSWORD: ci-smoke-runtime-password
+      OMNIMIND_BOOTSTRAP_DB_PASSWORD: ci-smoke-bootstrap-db-password
+      OMNIMIND_TEST_DB_PASSWORD: ci-smoke-test-db-password
+      OMNIMIND_WORKER_DB_PASSWORD: ci-smoke-worker-db-password
+      OMNIMIND_BOOTSTRAP_API_KEY: ci-smoke-bootstrap-api-key-with-more-than-32-bytes
+      OMNIMIND_API_KEY_PEPPER: ci-smoke-api-key-pepper-with-more-than-32-bytes
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Build Compose images
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml build
+      - name: Start the complete stack and wait for health
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml up --wait --wait-timeout 180 -d
+      - name: Verify dependencies, migrations, API health check, and worker
+        shell: bash
+        run: |
+          compose=(docker compose -f docker-compose.yml -f docker-compose.dev.yml)
+          for service in postgres redis api worker; do
+            container_id=$("${compose[@]}" ps --quiet "$service")
+            test -n "$container_id"
+            state=$(docker inspect --format='{{.State.Health.Status}}' "$container_id")
+            test "$state" = healthy
+            echo "$service is healthy"
+          done
+
+          migrate_id=$("${compose[@]}" ps --all --quiet migrate)
+          test -n "$migrate_id"
+          test "$(docker inspect --format='{{.State.Status}}' "$migrate_id")" = exited
+          test "$(docker inspect --format='{{.State.ExitCode}}' "$migrate_id")" = 0
+          echo "Alembic migrations completed successfully"
+
+          api_id=$("${compose[@]}" ps --quiet api)
+          healthcheck=$(docker inspect --format='{{json .Config.Healthcheck.Test}}' "$api_id")
+          echo "$healthcheck" | grep -Fq '/v1/ready'
+          curl --fail --silent --show-error http://127.0.0.1:8000/v1/ready
+          wrong_path_status=$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8000/ready)
+          test "$wrong_path_status" = 404
+      - name: Upload, process, and search a sample document
+        run: python scripts/ci_compose_smoke.py
+      - name: Collect service logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml logs --no-color --timestamps --tail 200 postgres redis migrate api worker
+      - name: Stop stack and remove isolated test volumes
+        if: always()
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml down --volumes --remove-orphans
+
   python-and-postgres:
     runs-on: ubuntu-latest
     env:
