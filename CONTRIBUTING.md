@@ -1,26 +1,31 @@
 # Contributing
 
-OmniMind contributions should make organization-scoped knowledge ingestion and retrieval more useful, reliable, secure, and straightforward to integrate. Contributions are welcome from application and infrastructure developers, documentation contributors, testers, security researchers, and community participants.
+Thank you for your interest in OmniMind. Contributions should make organization-scoped knowledge ingestion and retrieval more reliable, secure, and practical to integrate into existing applications. We welcome code, documentation, testing, security, developer-experience, and community contributions. Not every useful contribution requires an application-code change.
 
-## Start here
+We value clear communication, reproducible results, and maintainable solutions over the size of a contribution.
 
-- [Project status](docs/project/status.md) describes what is implemented and what remains unverified.
-- [Roadmap](docs/project/roadmap.md) and [governance](GOVERNANCE.md) explain priorities and how project decisions are made.
-- [Development setup](docs/development/setup.md) and [testing](docs/development/testing.md) contain the detailed environment and test instructions.
-- Review the [architecture](docs/architecture/overview.md), [security model](docs/security/model.md), [security reporting policy](SECURITY.md), and [Code of Conduct](CODE_OF_CONDUCT.md) before changes that affect those areas.
-- The [contribution issue backlog](docs/community/ISSUE_BACKLOG.md) has scoped tasks and testing expectations. Confirm an issue is still relevant before starting.
+## How to contribute
 
-Useful contributions include focused feature work and bug fixes, security improvements, PostgreSQL and regression tests, documentation and examples, development-tooling improvements, and constructive participation in issues and discussions where enabled. Check current status before proposing work; roadmap items are not implemented features.
+Start with the [project status](docs/project/status.md), [roadmap](docs/project/roadmap.md), [governance](GOVERNANCE.md), [architecture overview](docs/architecture/overview.md), [development setup](docs/development/setup.md), and [testing guide](docs/development/testing.md). These describe current capabilities, technical boundaries, priorities, decisions, and supported development commands. Roadmap items are not available features.
 
-## Discuss larger changes first
+The [contribution backlog](docs/community/ISSUE_BACKLOG.md) contains issue-ready drafts, not necessarily active GitHub issues. Check whether a draft is still relevant and approved before starting.
 
-Open an issue or, when Discussions are enabled, a discussion before implementing a new public API, a migration that changes tenant behavior, a significant dependency, deployment-architecture changes, a security-boundary change, or a compatibility-policy change. This follows the decision process in [governance](GOVERNANCE.md) and helps avoid work that conflicts with the current product direction. Small, isolated fixes and documentation corrections can usually go directly to a pull request.
+Ways to help include:
 
-## Branch and pull-request workflow
+- Fix defects or implement focused, discussed enhancements.
+- Improve security controls or add tests for security boundaries.
+- Expand unit, API, PostgreSQL integration, or regression coverage.
+- Improve installation, API, architecture, and integration documentation or examples.
+- Improve local development tools, error messages, and contributor workflows.
+- Help with issues and technical discussions where GitHub Discussions are enabled.
 
-The default branch is `master`. Start from its latest state, work on a topic branch, and submit a pull request. Do not push contribution work directly to `master` or another shared branch. Repository branch protection and ruleset settings are managed in GitHub and are not asserted here.
+Before reporting a bug, search existing issues and discussions where available. Include the revision or version, deployment mode, expected and observed behavior, and reproducible steps. Sanitize logs and requests; do not include credentials, customer documents, or private tenant data. For feature proposals, explain the problem, intended benefit, desired behavior, and compatibility, operational, and security implications. A proposal is not a commitment to implement it.
 
-Use a short prefix that describes the change. For example:
+Discuss substantial changes before implementation. Open an issue or, when enabled, a discussion before introducing a public API, changing tenant behavior in a migration, adding a significant dependency, changing deployment architecture or compatibility policy, or altering a security boundary. This follows [project governance](GOVERNANCE.md). Small, isolated fixes and documentation corrections can usually go directly to a pull request.
+
+## Local development
+
+The development environment uses Python 3.12 or later, Git, and Docker Compose v2. PostgreSQL and Redis are required for the integration suite. Start from the latest default branch, `master`, then create a topic branch. For example:
 
 ```text
 feature/tenant-management
@@ -29,11 +34,9 @@ docs/api-reference
 community/contribution-guide
 ```
 
-These are naming examples, not branches that must remain in the repository. Keep each pull request focused and use the existing pull-request template. Explain the problem, the change, user impact, compatibility and operational implications, security considerations, checks performed, and documentation affected. Maintainers may request revisions, narrower scope, or additional validation, or decline changes that do not fit project direction.
+These are naming examples, not branches that must remain in the repository. Submit a pull request; do not push contribution work directly to `master` or another shared branch. GitHub branch-protection and ruleset settings are managed outside the repository and are not asserted here.
 
-## Local development
-
-Use Python 3.12 or later, Git, and Docker Compose v2. Begin with the repository's local configuration and dependencies:
+For a host-run API and test environment, copy and configure the example environment file, install the development dependencies, and start PostgreSQL and Redis:
 
 ```bash
 cp .env.example .env
@@ -42,33 +45,37 @@ python -m pip install -e ".[dev]"
 docker compose up -d postgres redis
 ```
 
-For PowerShell, use `Copy-Item .env.example .env`. Do not commit `.env` or print its values. The detailed [development setup](docs/development/setup.md) covers Windows environment loading, starting the API, and the PostgreSQL test environment.
+On PowerShell, use `Copy-Item .env.example .env`. Keep `.env` private and do not print its values. The [development setup guide](docs/development/setup.md) covers host environment loading, migrations, API startup, and Windows details. Start the API with `uvicorn apps.api.main:app --reload` after configuring its environment and applying the appropriate migrations.
 
-Apply schema changes with Alembic using the migration principal configured by `OMNIMIND_MIGRATION_DATABASE_URL`. For the integration suite, target the dedicated `omnimind_test` database and switch the runtime, bootstrap, and worker URLs as described in [testing](docs/development/testing.md). Do not run integration tests against a database containing data you need to keep. To start the API locally after configuring its environment and applying the appropriate migrations:
+Run integration tests only against the dedicated `omnimind_test` database. Apply migrations using the migration role configured by `OMNIMIND_MIGRATION_DATABASE_URL`, and switch runtime, bootstrap, and worker URLs as shown in the [testing guide](docs/development/testing.md). Do not point test commands at a database containing data you need to keep.
 
-```bash
-uvicorn apps.api.main:app --reload
-```
+## Engineering and database standards
 
-## Database, tenancy, and security
+Keep changes focused, readable, typed, and consistent with the existing FastAPI, Pydantic, SQLAlchemy, and PostgreSQL patterns. Handle errors explicitly at application boundaries. Consider API compatibility, query cost, job retries, and operational failure modes. Discuss breaking changes before implementing them. Add dependencies only when the technical benefit justifies their maintenance cost.
 
-Schema changes require an Alembic migration. Do not edit a migration that may already have been applied in another environment; add a new migration instead. Preserve tenant-owned foreign-key relationships, database constraints, transaction-local tenant context, RLS policies, and database-role separation. Validate migrations against PostgreSQL using the repository roles and the intended test database.
+Schema changes require an Alembic migration. Never edit a migration that may already have been applied in a shared environment; add a new migration. Preserve existing data and tenant-owned foreign-key constraints, and validate upgrades and relevant downgrade behavior against PostgreSQL with the repository roles.
 
-SQLite cannot validate PostgreSQL RLS policies, role grants, security-definer functions, or PostgreSQL-specific transaction behavior. Changes involving tenant-owned data, authorization, migrations, API keys, or worker access need relevant PostgreSQL integration and regression tests. Do not weaken a security boundary to make a test pass.
+PostgreSQL is required to test database behavior. SQLite cannot validate PostgreSQL Row-Level Security, grants, security-definer functions, or PostgreSQL transaction behavior. Changes to tenant-owned data, authorization, API keys, database roles, or worker access need relevant PostgreSQL-backed integration and regression tests. Do not weaken a policy or permission boundary to make a test pass.
 
-The host application remains responsible for authenticating its end users and enforcing their permissions: OmniMind currently authenticates organization/workspace integrations with scoped API keys and does not enforce user, group, or document-level ACLs. Never:
+## Security expectations
+
+The host application remains responsible for authenticating its end users and enforcing their permissions. OmniMind currently authenticates organization or workspace integrations with scoped API keys; it does not enforce end-user, group, or document-level ACLs.
+
+Contributions must preserve host-application authorization, tenant isolation, PostgreSQL RLS, database-role restrictions, input validation, and secret handling. Never:
 
 - Treat a client-supplied tenant ID or role as proof of authorization.
-- Expose data across organization or workspace boundaries.
-- Allow unrestricted model-generated SQL. There is no model execution in the current implementation.
-- Add hardcoded credentials, log secrets, or expose private documents in tests, examples, or issues.
-- Bypass input validation, database permissions, or existing authorization checks.
+- Expose one organization’s or workspace’s data to another.
+- Weaken authorization, RLS, database grants, or tenant-owned data constraints.
+- Introduce hardcoded credentials or expose secrets in logs, examples, tests, or issues.
+- Add unrestricted model-generated SQL. Model execution is not implemented in the current project.
 
-Security-sensitive changes require a clear threat/permission explanation and tests for the affected boundary, including cross-tenant denial where applicable. Report vulnerabilities using the process in [SECURITY.md](SECURITY.md), not a public issue. Do not invent or publish a separate contact channel.
+Changes affecting authentication, authorization, database permissions, tenant boundaries, or future model/SQL execution require additional review and tests for the affected boundary, including cross-tenant denial where applicable. Report vulnerabilities privately using the process in [SECURITY.md](SECURITY.md); do not publish exploitable details in issues or discussions.
 
-## Tests and quality
+## Tests and pull requests
 
-Add or update unit tests for local behavior and integration tests for database-backed behavior. For changes to tenant access, add PostgreSQL-backed isolation and authorization tests; for schema changes, test the migration path and relevant constraints. Include regression coverage for bugs and run the relevant existing CI checks where possible:
+Add or update tests for changed behavior. Depending on the change, this includes unit, API, regression, migration, PostgreSQL integration, authorization, or tenant-isolation tests. Use actual database roles and policies for database security checks; mocks alone are insufficient. Follow the [testing guide](docs/development/testing.md) for environment-specific commands.
+
+Run relevant project checks and include the exact commands and observed results in the pull request:
 
 ```bash
 ruff format --check .
@@ -78,12 +85,20 @@ pytest
 python -m pip check
 ```
 
-Report exact commands and the results you observed. Do not mark a check as passing if it was not run; state which checks were blocked and why. For changes that affect the public API or user-facing setup, update the API/developer documentation and changelog where appropriate. Never document planned or incomplete functionality as available.
+Do not report a check as passing unless it was run successfully. If a check is blocked, say which one and why. For public behavior or setup changes, update the relevant documentation, API references, examples, and changelog where appropriate. Do not describe planned or incomplete functionality as available.
 
-Keep changes readable, typed, and focused. Follow the existing Pydantic and SQLAlchemy conventions, return structured errors at API boundaries, and consider compatibility, query cost, background-job behavior, and operational failure modes. Add dependencies only when the change has a clear maintenance and technical justification.
+Use the repository’s [pull-request template](.github/PULL_REQUEST_TEMPLATE.md). Explain:
 
-## Licensing and conduct
+- The problem and the implementation.
+- User-facing impact and compatibility implications.
+- Operational and security considerations.
+- Tests and checks performed, with exact results.
+- Relevant documentation or changelog updates.
 
-OmniMind is licensed under the [MIT License](LICENSE). Submit only work you have the right to contribute and preserve applicable notices. No CLA or DCO is currently required. Participate respectfully and follow the [Code of Conduct](CODE_OF_CONDUCT.md); reviews should address the work constructively.
+Keep pull requests focused and reference related issues where applicable. Maintainers may request revisions, a narrower scope, or additional validation, and may decline changes that conflict with project priorities or governance.
 
-Maintainers are responsible for project architecture, security boundaries, technical direction, compatibility, and long-term maintainability. Contributions are welcome, but acceptance and merging remain subject to review and the decision process in [GOVERNANCE.md](GOVERNANCE.md).
+## Community and licensing
+
+Communicate respectfully and professionally, keep reviews constructive and evidence-based, and follow the [Code of Conduct](CODE_OF_CONDUCT.md). Maintainers are responsible for protecting OmniMind’s architecture, security boundaries, technical direction, compatibility, code quality, and long-term maintainability. Contributions are welcome; acceptance and merging remain subject to maintainer review and [project governance](GOVERNANCE.md).
+
+OmniMind is licensed under the [MIT License](LICENSE). Submit only material you have the right to contribute and preserve applicable notices. No CLA or DCO is currently required.
