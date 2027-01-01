@@ -52,6 +52,15 @@ class Tenant:
     key_digest: str
 
 
+@dataclass(frozen=True)
+class WorkspacePair:
+    organization_id: uuid.UUID
+    workspace_a_id: uuid.UUID
+    workspace_b_id: uuid.UUID
+    workspace_a_key: str
+    workspace_b_key: str
+
+
 @pytest.fixture(scope="session")
 def runtime_engine():
     url = _test_database_url(
@@ -157,6 +166,53 @@ def tenants(bootstrap_engine, runtime_engine) -> tuple[Tenant, Tenant, uuid.UUID
         session.commit()
         clear_tenant(session)
     return first, second, first_workspace_id, second_workspace_id
+
+
+@pytest.fixture
+def same_org_workspaces(bootstrap_engine, runtime_engine) -> WorkspacePair:
+    tenant = _bootstrap_tenant(bootstrap_engine)
+    workspace_a_id, workspace_b_id = uuid.uuid4(), uuid.uuid4()
+    workspace_a = Workspace(
+        id=workspace_a_id,
+        organization_id=tenant.organization_id,
+        name="Workspace A",
+        slug="workspace-a",
+    )
+    workspace_b = Workspace(
+        id=workspace_b_id,
+        organization_id=tenant.organization_id,
+        name="Workspace B",
+        slug="workspace-b",
+    )
+    scopes = ["knowledge:read", "knowledge:write", "search:read"]
+
+    with Session(runtime_engine) as session:
+        bind_api_key(session, tenant.key_id, tenant.key_digest)
+        session.add_all([workspace_a, workspace_b])
+        session.flush()
+        key_a = issue_key(
+            organization_id=tenant.organization_id,
+            name="Workspace A integration",
+            scopes=scopes,
+            workspace_id=workspace_a_id,
+        )
+        key_b = issue_key(
+            organization_id=tenant.organization_id,
+            name="Workspace B integration",
+            scopes=scopes,
+            workspace_id=workspace_b_id,
+        )
+        session.add_all([key_a.record, key_b.record])
+        session.commit()
+        clear_tenant(session)
+
+    return WorkspacePair(
+        organization_id=tenant.organization_id,
+        workspace_a_id=workspace_a_id,
+        workspace_b_id=workspace_b_id,
+        workspace_a_key=key_a.secret,
+        workspace_b_key=key_b.secret,
+    )
 
 
 def _read_rows(session: Session, model):
@@ -664,6 +720,180 @@ def test_document_upload_background_index_search_and_delete(
         ).all()
         assert {"knowledge_base.created", "document.uploaded", "document.deleted"} <= set(actions)
         clear_tenant(session)
+
+
+def test_workspace_api_keys_cannot_access_documents_in_sibling_workspace(
+    same_org_workspaces, runtime_engine, worker_engine, monkeypatch
+) -> None:
+    workspaces = same_org_workspaces
+
+    async def allow(_subject):
+        return True, 60
+
+    monkeypatch.setattr(limiter, "allow", allow)
+    client = TestClient(app)
+    auth_a = {"Authorization": f"Bearer {workspaces.workspace_a_key}"}
+    auth_b = {"Authorization": f"Bearer {workspaces.workspace_b_key}"}
+
+    knowledge_base_a = client.post(
+        "/v1/knowledge-bases",
+        headers=auth_a,
+        json={"name": "Workspace A knowledge", "workspace_id": str(workspaces.workspace_a_id)},
+    )
+    knowledge_base_b = client.post(
+        "/v1/knowledge-bases",
+        headers=auth_b,
+        json={"name": "Workspace B knowledge", "workspace_id": str(workspaces.workspace_b_id)},
+    )
+    assert knowledge_base_a.status_code == 201, knowledge_base_a.text
+    assert knowledge_base_b.status_code == 201, knowledge_base_b.text
+    knowledge_base_a_id = knowledge_base_a.json()["id"]
+    knowledge_base_b_id = knowledge_base_b.json()["id"]
+
+    document_a = client.post(
+        f"/v1/knowledge-bases/{knowledge_base_a_id}/documents",
+        headers=auth_a,
+        files={"file": ("workspace-a.txt", b"Workspace A marker amber quartz.")},
+    )
+    document_b = client.post(
+        f"/v1/knowledge-bases/{knowledge_base_b_id}/documents",
+        headers=auth_b,
+        files={"file": ("workspace-b.txt", b"Workspace B marker cobalt zephyr.")},
+    )
+    assert document_a.status_code == 202, document_a.text
+    assert document_b.status_code == 202, document_b.text
+    document_a_id = uuid.UUID(document_a.json()["id"])
+    document_b_id = uuid.UUID(document_b.json()["id"])
+
+    worker_id = f"same-org-workspace-test-{uuid.uuid4()}"
+    worker_factory = sessionmaker(bind=worker_engine, expire_on_commit=False)
+
+    def process_until_document(target_id: uuid.UUID) -> None:
+        for _ in range(100):
+            claimed = claim_job(worker_engine, worker_id, 300)
+            if claimed is None:
+                time.sleep(0.1)
+                continue
+            process_job(worker_factory, claimed, worker_id)
+            if claimed.document_id == target_id:
+                return
+        pytest.fail(f"Worker did not claim document {target_id}")
+
+    process_until_document(document_a_id)
+    process_until_document(document_b_id)
+
+    assert client.get(f"/v1/documents/{document_a_id}", headers=auth_a).status_code == 200
+    assert client.get(f"/v1/documents/{document_b_id}", headers=auth_b).status_code == 200
+    assert client.get(
+        f"/v1/knowledge-bases/{knowledge_base_a_id}/documents", headers=auth_a
+    ).json()[0]["id"] == str(document_a_id)
+    assert client.get(
+        f"/v1/knowledge-bases/{knowledge_base_b_id}/documents", headers=auth_b
+    ).json()[0]["id"] == str(document_b_id)
+
+    workspace_a_listing_of_b = client.get(
+        f"/v1/knowledge-bases/{knowledge_base_b_id}/documents", headers=auth_a
+    )
+    assert workspace_a_listing_of_b.status_code == 200
+    assert workspace_a_listing_of_b.json() == []
+    assert client.get(f"/v1/documents/{document_b_id}", headers=auth_a).status_code == 404
+    assert client.get(f"/v1/documents/{document_b_id}/versions", headers=auth_a).status_code == 404
+    assert client.post(f"/v1/documents/{document_b_id}/reindex", headers=auth_a).status_code == 404
+    assert client.delete(f"/v1/documents/{document_b_id}", headers=auth_a).status_code == 404
+
+    cross_workspace_search = client.post(
+        "/v1/retrieval/search",
+        headers=auth_a,
+        json={"query": "cobalt zephyr", "limit": 5},
+    )
+    assert cross_workspace_search.status_code == 200, cross_workspace_search.text
+    assert cross_workspace_search.json()["results"] == []
+    denied_knowledge_base_search = client.post(
+        "/v1/retrieval/search",
+        headers=auth_a,
+        json={"query": "cobalt zephyr", "knowledge_base_ids": [knowledge_base_b_id]},
+    )
+    assert denied_knowledge_base_search.status_code == 404
+
+    own_workspace_search = client.post(
+        "/v1/retrieval/search",
+        headers=auth_b,
+        json={"query": "cobalt zephyr", "knowledge_base_ids": [knowledge_base_b_id]},
+    )
+    assert own_workspace_search.status_code == 200, own_workspace_search.text
+    assert own_workspace_search.json()["results"][0]["document_id"] == str(document_b_id)
+    visible_versions = client.get(f"/v1/documents/{document_b_id}/versions", headers=auth_b)
+    assert visible_versions.status_code == 200
+    assert len(visible_versions.json()) == 1
+
+    key_a_material = inspect_key(workspaces.workspace_a_key)
+    assert key_a_material is not None
+    with Session(runtime_engine) as session:
+        bind_api_key(session, key_a_material[0], key_a_material[1])
+        assert session.get(KnowledgeBase, uuid.UUID(knowledge_base_a_id)) is not None
+        assert session.get(Document, document_a_id) is not None
+        assert session.get(KnowledgeBase, uuid.UUID(knowledge_base_b_id)) is None
+        assert session.get(Document, document_b_id) is None
+        assert (
+            session.scalars(
+                select(DocumentVersion).where(DocumentVersion.document_id == document_a_id)
+            ).first()
+            is not None
+        )
+        assert (
+            session.scalars(
+                select(DocumentVersion).where(DocumentVersion.document_id == document_b_id)
+            ).all()
+            == []
+        )
+        assert (
+            session.scalars(
+                select(DocumentChunk).where(DocumentChunk.document_id == document_b_id)
+            ).all()
+            == []
+        )
+        assert (
+            session.scalars(
+                select(DocumentChunk).where(DocumentChunk.document_id == document_a_id)
+            ).first()
+            is not None
+        )
+        assert (
+            session.scalars(
+                select(IngestionJob).where(IngestionJob.document_id == document_b_id)
+            ).all()
+            == []
+        )
+        assert (
+            session.scalars(
+                select(IngestionJob).where(IngestionJob.document_id == document_a_id)
+            ).first()
+            is not None
+        )
+
+        document_update = session.execute(
+            update(Document).where(Document.id == document_b_id).values(filename="tampered.txt")
+        )
+        version_update = session.execute(
+            update(DocumentVersion)
+            .where(DocumentVersion.document_id == document_b_id)
+            .values(status="failed")
+        )
+        chunk_delete = session.execute(
+            delete(DocumentChunk).where(DocumentChunk.document_id == document_b_id)
+        )
+        document_delete = session.execute(delete(Document).where(Document.id == document_b_id))
+        session.commit()
+        assert document_update.rowcount == 0
+        assert version_update.rowcount == 0
+        assert chunk_delete.rowcount == 0
+        assert document_delete.rowcount == 0
+        clear_tenant(session)
+
+    document_b_after_denied_changes = client.get(f"/v1/documents/{document_b_id}", headers=auth_b)
+    assert document_b_after_denied_changes.status_code == 200
+    assert document_b_after_denied_changes.json()["filename"] == "workspace-b.txt"
+    assert document_b_after_denied_changes.json()["status"] == "completed"
 
 
 def test_knowledge_base_and_chunks_are_rls_scoped(runtime_engine, tenants) -> None:
