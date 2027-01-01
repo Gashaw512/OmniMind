@@ -10,7 +10,6 @@ services:
       OMNIMIND_BOOTSTRAP_DB_PASSWORD: ${OMNIMIND_BOOTSTRAP_DB_PASSWORD:-local-bootstrap-only-change-this}
       OMNIMIND_TEST_DB_PASSWORD: ${OMNIMIND_TEST_DB_PASSWORD:-local-test-only-change-this}
       OMNIMIND_WORKER_DB_PASSWORD: ${OMNIMIND_WORKER_DB_PASSWORD:-local-worker-only-change-this}
-    ports: ["5432:5432"]
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./infrastructure/docker/init-roles.sql:/docker-entrypoint-initdb.d/10-roles.sql:ro
@@ -22,7 +21,6 @@ services:
 
   redis:
     image: redis:7-alpine
-    ports: ["6379:6379"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s

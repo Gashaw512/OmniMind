@@ -1,14 +1,20 @@
 # Docker Compose operations
 
-The Compose file is for local development and integration testing. It configures PostgreSQL 16 (`pgvector/pgvector:pg16`), Redis 7, a one-shot migration container, the FastAPI service, and a separate ingestion worker. The API and worker share the `omnimind_files` volume. Full verification of this pinned stack remains pending.
+The base Compose file configures PostgreSQL 16 (`pgvector/pgvector:pg16`), Redis 7, a one-shot migration container, the FastAPI service, and a separate ingestion worker. The API and worker share the `omnimind_files` volume. PostgreSQL and Redis have no published host ports in the base configuration; application containers reach them on the Compose network by service name. Full verification of this pinned stack remains pending.
 
-## Common commands
-
-Start or rebuild the full stack:
+For local development that runs tests or tools on the host, add `docker-compose.dev.yml`. It binds PostgreSQL and Redis to `127.0.0.1` only:
 
 ```bash
-docker compose up --build --wait -d
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build --wait -d
 ```
+
+For deployments that do not require host access to PostgreSQL or Redis, use the base file only:
+
+```bash
+docker compose -f docker-compose.yml up --build --wait -d
+```
+
+## Common commands
 
 Inspect services and logs:
 
