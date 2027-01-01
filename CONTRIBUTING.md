@@ -41,11 +41,15 @@ For a host-run API and test environment, copy and configure the example environm
 ```bash
 cp .env.example .env
 # Replace the placeholder passwords and random secret values in .env.
+# If .venv already exists with an older Python, replace that generated environment first.
+python3.12 -m venv .venv
+. .venv/bin/activate
+python --version  # Confirm the active environment uses Python 3.12 or later.
 python -m pip install -e ".[dev]"
 docker compose up -d postgres redis
 ```
 
-On PowerShell, use `Copy-Item .env.example .env`. Keep `.env` private and do not print its values. The [development setup guide](docs/development/setup.md) covers host environment loading, migrations, API startup, and Windows details. Start the API with `uvicorn apps.api.main:app --reload` after configuring its environment and applying the appropriate migrations.
+On PowerShell, use `Copy-Item .env.example .env`, create the environment with `py -3.12 -m venv .venv`, then activate it with `.venv\Scripts\Activate.ps1`. Confirm `python --version` reports Python 3.12 or later. Keep `.env` private and do not print its values. The [development setup guide](docs/development/setup.md) covers host environment loading, migrations, API startup, and Windows details. Start the API with `uvicorn apps.api.main:app --reload` after configuring its environment and applying the appropriate migrations.
 
 Run integration tests only against the dedicated `omnimind_test` database. Apply migrations using the migration role configured by `OMNIMIND_MIGRATION_DATABASE_URL`, and switch runtime, bootstrap, and worker URLs as shown in the [testing guide](docs/development/testing.md). Do not point test commands at a database containing data you need to keep.
 
