@@ -22,7 +22,7 @@ Follow [development setup](../../development/setup.md). The short workflow is:
 
 ```bash
 python -m pip install -e ".[dev]"
-docker compose up -d postgres redis
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres redis
 ruff format .
 ruff check .
 mypy apps packages

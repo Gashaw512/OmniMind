@@ -4,10 +4,10 @@ install:
 	python -m pip install -e ".[dev]"
 
 up:
-	docker compose up -d
+	docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 
 down:
-	docker compose down
+	docker compose -f docker-compose.yml -f docker-compose.dev.yml down
 
 migrate:
 	alembic upgrade head
