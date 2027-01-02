@@ -324,6 +324,19 @@ def _search_failure(
     )
 
 
+def _valid_user_search(
+    api_key: str, username: str, password: str, expected_documents: set[str]
+) -> tuple[str, int, set[str]]:
+    """Issue a short-lived token immediately before using it in the demo."""
+    token, _ = _token(username, password)
+    status_code, document_ids = _search(api_key, token)
+    if status_code != 200 or document_ids != expected_documents:
+        raise _search_failure(
+            f"Valid {username} search", status_code, document_ids, expected_documents
+        )
+    return token, status_code, document_ids
+
+
 def _print_check(number: int, label: str, expected: str, actual: str) -> None:
     print(f"{number}. {label}\n   Expected: {expected}\n   Actual:   {actual}")
 
@@ -456,22 +469,19 @@ def _scenario(env_file: Path, environment: dict[str, str]) -> None:
     credential_by_username = {
         user["username"]: user["credentials"][0]["value"] for user in realm["users"]
     }
-    teller_token, _ = _token("teller", credential_by_username["teller"])
-    loan_token, _ = _token("loan-officer", credential_by_username["loan-officer"])
-    teller_status, teller_documents = _search(api_key, teller_token)
-    if teller_status != 200 or teller_documents != document_ids:
-        raise _search_failure("Valid teller search", teller_status, teller_documents, document_ids)
-    loan_status, loan_documents = _search(api_key, loan_token)
-    if loan_status != 200 or loan_documents != document_ids:
-        raise _search_failure(
-            "Valid loan-officer search", loan_status, loan_documents, document_ids
-        )
+    teller_token, teller_status, teller_documents = _valid_user_search(
+        api_key, "teller", credential_by_username["teller"], document_ids
+    )
 
     forged_parts = teller_token.split(".")
     signature = forged_parts[2]
     forged_parts[2] = ("A" if signature[0] != "A" else "B") + signature[1:]
     forged_token = ".".join(forged_parts)
     forged_status, _ = _search(api_key, forged_token)
+
+    loan_token, loan_status, loan_documents = _valid_user_search(
+        api_key, "loan-officer", credential_by_username["loan-officer"], document_ids
+    )
 
     expired_token, expires_at = _token("loan-officer", credential_by_username["loan-officer"])
     time.sleep(max(0, expires_at - int(time.time()) + 1))

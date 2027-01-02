@@ -85,3 +85,27 @@ def test_search_failure_reports_safe_status_and_document_counts() -> None:
         "Valid teller search expected HTTP 200 and 2 distinct policy documents; "
         "received HTTP 200 and 1 distinct documents (1 missing, 0 unexpected)"
     )
+
+
+def test_valid_user_search_uses_token_immediately_before_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    events: list[str] = []
+
+    def issue_token(username: str, _password: str) -> tuple[str, int]:
+        events.append(f"token:{username}")
+        return f"token-for-{username}", 0
+
+    def search(_api_key: str, token: str | None) -> tuple[int, set[str]]:
+        events.append(f"search:{token}")
+        return 200, {"policy-a", "policy-b"}
+
+    monkeypatch.setattr(identity_demo, "_token", issue_token)
+    monkeypatch.setattr(identity_demo, "_search", search)
+
+    result = identity_demo._valid_user_search(
+        "fake-key", "teller", "fake-password", {"policy-a", "policy-b"}
+    )
+
+    assert result == ("token-for-teller", 200, {"policy-a", "policy-b"})
+    assert events == ["token:teller", "search:token-for-teller"]
