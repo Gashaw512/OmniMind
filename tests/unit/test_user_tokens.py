@@ -99,6 +99,7 @@ def test_verifies_signed_user_token_and_binds_application() -> None:
         ({"overrides": {"nbf": int(time.time()) + 60}}, "token_not_yet_valid"),
         ({"audience": "other-api"}, "audience_mismatch"),
         ({"issuer": "https://other.example.test/realm"}, "issuer_not_configured_for_organization"),
+        ({"remove_claim": "aud"}, "required_claim_missing"),
         ({"remove_claim": "nbf"}, "required_claim_missing"),
     ],
 )

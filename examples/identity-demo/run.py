@@ -29,6 +29,7 @@ TELLER_ID = "11111111-1111-4111-8111-111111111111"
 LOAN_OFFICER_ID = "22222222-2222-4222-8222-222222222222"
 SEARCH_QUERY = "identity demo operating policies account verification"
 DOCUMENTS = ("branch-policy.md", "loan-policy.md")
+REQUIRED_USER_TOKEN_CLAIMS = frozenset({"iss", "sub", "aud", "exp", "nbf", "azp"})
 
 
 class DemoError(RuntimeError):
@@ -114,6 +115,22 @@ def _show_compose_diagnostics(env_file: Path) -> None:
     )
     _print_output("service logs", logs.stdout)
     _print_output("service log errors", logs.stderr)
+
+
+def _show_api_logs(env_file: Path) -> None:
+    """Print API logs on scenario failures; requests and credentials are not logged by the API."""
+    logs = _compose(
+        env_file,
+        "logs",
+        "--no-color",
+        "--timestamps",
+        "--tail",
+        "100",
+        "api",
+        check=False,
+    )
+    _print_output("sanitized API logs", logs.stdout)
+    _print_output("API log errors", logs.stderr)
 
 
 def _compose(env_file: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -229,6 +246,25 @@ def _api(
     return _request(method, f"{API_HOST_URL}{path}", headers=headers, body=body)
 
 
+def _token_claims(access_token: str) -> dict[str, Any]:
+    """Read claim names for demo diagnostics; the API remains the trust boundary."""
+    try:
+        encoded_claims = access_token.split(".")[1]
+        claims = json.loads(
+            base64.urlsafe_b64decode(encoded_claims + "=" * (-len(encoded_claims) % 4))
+        )
+    except (IndexError, ValueError, json.JSONDecodeError):
+        raise DemoError("Keycloak returned a token without a readable claims payload") from None
+    if not isinstance(claims, dict):
+        raise DemoError("Keycloak returned a token with an invalid claims payload")
+    missing_claims = sorted(REQUIRED_USER_TOKEN_CLAIMS - claims.keys())
+    if missing_claims:
+        raise DemoError(
+            "Keycloak access token is missing required claim(s): " + ", ".join(missing_claims)
+        )
+    return claims
+
+
 def _token(username: str, password: str) -> tuple[str, int]:
     body = urllib.parse.urlencode(
         {
@@ -247,14 +283,11 @@ def _token(username: str, password: str) -> tuple[str, int]:
     access_token = response.get("access_token")
     if status_code != 200 or not isinstance(access_token, str):
         raise DemoError(f"Keycloak did not issue a token for the fake {username} user")
+    claims = _token_claims(access_token)
     try:
-        encoded_claims = access_token.split(".")[1]
-        claims = json.loads(
-            base64.urlsafe_b64decode(encoded_claims + "=" * (-len(encoded_claims) % 4))
-        )
         expires_at = int(claims["exp"])
-    except (IndexError, KeyError, ValueError, json.JSONDecodeError):
-        raise DemoError("Keycloak returned a token without a readable expiry claim") from None
+    except (TypeError, ValueError):
+        raise DemoError("Keycloak returned a token with an invalid expiry claim") from None
     return access_token, expires_at
 
 
@@ -299,6 +332,11 @@ def _has_audit(rows: list[dict[str, Any]], action: str, user_id: str | None, rea
 
 
 def _search(api_key: str, token: str | None) -> tuple[int, set[str]]:
+    status_code, document_ids, _ = _search_diagnostic(api_key, token)
+    return status_code, document_ids
+
+
+def _search_diagnostic(api_key: str, token: str | None) -> tuple[int, set[str], dict[str, str]]:
     status_code, body = _api(
         "POST",
         "/v1/retrieval/search",
@@ -307,11 +345,64 @@ def _search(api_key: str, token: str | None) -> tuple[int, set[str]]:
         payload={"query": SEARCH_QUERY, "limit": 10},
     )
     results = body.get("results", []) if isinstance(body, dict) else []
-    return status_code, {
+    document_ids = {
         str(result["document_id"])
         for result in results
         if isinstance(result, dict) and "document_id" in result
     }
+    error = body.get("error", {}) if isinstance(body, dict) else {}
+    message = error.get("message") if isinstance(error, dict) else None
+    code = error.get("code") if isinstance(error, dict) else None
+    request_id = body.get("request_id") if isinstance(body, dict) else None
+    diagnostic = {
+        name: value[:128]
+        for name, value in (
+            ("code", code),
+            ("message", message),
+            ("request_id", request_id),
+        )
+        if isinstance(value, str)
+    }
+    return status_code, document_ids, diagnostic
+
+
+def _search_failure(
+    label: str, status_code: int, actual: set[str], expected: set[str]
+) -> DemoError:
+    return DemoError(
+        f"{label} expected HTTP 200 and {len(expected)} distinct policy documents; "
+        f"received HTTP {status_code} and {len(actual)} distinct documents "
+        f"({len(expected - actual)} missing, {len(actual - expected)} unexpected)"
+    )
+
+
+def _valid_user_search(
+    env_file: Path,
+    organization_id: str,
+    api_key: str,
+    username: str,
+    password: str,
+    expected_documents: set[str],
+) -> tuple[str, int, set[str]]:
+    """Issue a short-lived token immediately before using it in the demo."""
+    token, _ = _token(username, password)
+    status_code, document_ids, diagnostic = _search_diagnostic(api_key, token)
+    if status_code != 200 or document_ids != expected_documents:
+        try:
+            decisions = _audit_rows(env_file, organization_id)
+        except DemoError:
+            reason = "unavailable"
+        else:
+            rejected = [row for row in decisions if row.get("action") == "user_identity.rejected"]
+            reason_value = rejected[-1].get("reason_code") if rejected else None
+            reason = reason_value if isinstance(reason_value, str) else "no rejection record"
+        raise _search_failure(
+            f"Valid {username} search ({diagnostic}; identity_reason={reason})",
+            status_code,
+            document_ids,
+            expected_documents,
+        )
+    return token, status_code, document_ids
 
 
 def _print_check(number: int, label: str, expected: str, actual: str) -> None:
@@ -446,20 +537,29 @@ def _scenario(env_file: Path, environment: dict[str, str]) -> None:
     credential_by_username = {
         user["username"]: user["credentials"][0]["value"] for user in realm["users"]
     }
-    teller_token, _ = _token("teller", credential_by_username["teller"])
-    loan_token, _ = _token("loan-officer", credential_by_username["loan-officer"])
-    teller_status, teller_documents = _search(api_key, teller_token)
-    loan_status, loan_documents = _search(api_key, loan_token)
-    if teller_status != 200 or teller_documents != document_ids:
-        raise DemoError("Valid teller search did not return both uploaded policies")
-    if loan_status != 200 or loan_documents != document_ids:
-        raise DemoError("Valid loan-officer search did not return both uploaded policies")
+    teller_token, teller_status, teller_documents = _valid_user_search(
+        env_file,
+        organization_id,
+        api_key,
+        "teller",
+        credential_by_username["teller"],
+        document_ids,
+    )
 
     forged_parts = teller_token.split(".")
     signature = forged_parts[2]
     forged_parts[2] = ("A" if signature[0] != "A" else "B") + signature[1:]
     forged_token = ".".join(forged_parts)
     forged_status, _ = _search(api_key, forged_token)
+
+    loan_token, loan_status, loan_documents = _valid_user_search(
+        env_file,
+        organization_id,
+        api_key,
+        "loan-officer",
+        credential_by_username["loan-officer"],
+        document_ids,
+    )
 
     expired_token, expires_at = _token("loan-officer", credential_by_username["loan-officer"])
     time.sleep(max(0, expires_at - int(time.time()) + 1))
@@ -557,6 +657,14 @@ def up() -> int:
             _compose(env_file, "up", "--detach", "--build")
             _scenario(env_file, environment)
         except BaseException:
+            try:
+                _show_api_logs(env_file)
+            except Exception as diagnostic_error:
+                print(
+                    "API log collection failed "
+                    f"({type(diagnostic_error).__name__}); continuing cleanup.",
+                    file=sys.stderr,
+                )
             try:
                 cleanup = _compose(env_file, "down", "--volumes", "--remove-orphans", check=False)
             except Exception as cleanup_error:
