@@ -46,6 +46,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                             display_name=display_name,
                         )
                     )
+                # SQLAlchemy has no ORM relationship edge between these rows, so
+                # explicitly persist the FK targets before adding memberships.
+                session.flush()
+                for user_id, _, _ in users:
                     session.add(
                         Membership(
                             id=uuid.uuid4(),
