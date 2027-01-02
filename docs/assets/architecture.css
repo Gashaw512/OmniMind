@@ -1,0 +1,148 @@
+.omni-architecture {
+  --omni-ink: var(--md-default-fg-color);
+  --omni-muted: var(--md-default-fg-color--light);
+  --omni-panel: var(--md-default-bg-color);
+  --omni-border: var(--md-default-fg-color--lightest);
+  --omni-current: #1769aa;
+  --omni-current-bg: color-mix(in srgb, #1769aa 10%, var(--omni-panel));
+  --omni-partial: #a65b00;
+  --omni-partial-bg: color-mix(in srgb, #d78b13 13%, var(--omni-panel));
+  --omni-planned: #7d8790;
+  color: var(--omni-ink);
+}
+
+.omni-map-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--omni-border);
+  border-radius: 1rem;
+  background: var(--omni-panel);
+  scrollbar-color: var(--omni-muted) transparent;
+}
+
+.omni-map-scroll:focus-visible,
+.omni-architecture button:focus-visible,
+.omni-architecture select:focus-visible,
+.omni-architecture summary:focus-visible {
+  outline: 3px solid var(--md-accent-fg-color);
+  outline-offset: 3px;
+}
+
+.omni-map {
+  display: block;
+  width: 100%;
+  min-width: 900px;
+  height: auto;
+}
+
+.omni-layer-boxes rect {
+  fill: color-mix(in srgb, var(--md-default-fg-color) 3%, var(--omni-panel));
+  stroke: var(--omni-border);
+  stroke-width: 1;
+}
+
+.omni-lane-labels text,
+.omni-map-note,
+.omni-map-copy {
+  fill: var(--omni-muted);
+  font-family: var(--md-text-font-family, sans-serif);
+}
+
+.omni-lane-labels text {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.055em;
+}
+
+.omni-map-note { font-size: 12px; font-weight: 700; letter-spacing: 0.07em; }
+.omni-map-copy { font-size: 14px; }
+
+.omni-node rect {
+  fill: var(--omni-current-bg);
+  stroke: var(--omni-current);
+  stroke-width: 1.5;
+}
+
+.omni-node text {
+  fill: var(--omni-ink);
+  font-family: var(--md-text-font-family, sans-serif);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.omni-node .node-status { fill: var(--omni-current); font-size: 10px; font-weight: 600; }
+.omni-node.is-partial rect { fill: var(--omni-partial-bg); stroke: var(--omni-partial); }
+.omni-node.is-partial .node-status { fill: var(--omni-partial); }
+.omni-node.is-planned rect { fill: color-mix(in srgb, var(--omni-planned) 9%, var(--omni-panel)); stroke: var(--omni-planned); stroke-dasharray: 4 3; }
+.omni-node.is-planned text, .omni-node.is-planned .node-status { fill: var(--omni-planned); }
+.omni-node.is-active rect { stroke: var(--md-accent-fg-color); stroke-width: 4; }
+
+.omni-flow-links path {
+  fill: none;
+  stroke: color-mix(in srgb, var(--omni-muted) 60%, transparent);
+  stroke-width: 2;
+  opacity: 0.55;
+}
+
+.omni-flow-links path.is-active {
+  stroke: var(--md-accent-fg-color);
+  stroke-width: 4;
+  opacity: 1;
+  stroke-dasharray: 8 6;
+  animation: omni-flow-dash 900ms linear infinite;
+}
+
+.omni-arrow-head { fill: var(--omni-muted); }
+
+.omni-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem 1.3rem;
+  padding: 0.9rem 0.25rem 1.4rem;
+  color: var(--omni-muted);
+  font-size: 0.82rem;
+}
+
+.omni-legend span { display: inline-flex; align-items: center; gap: 0.45rem; }
+.omni-legend i { width: 0.72rem; height: 0.72rem; border-radius: 50%; background: var(--omni-current); }
+.omni-legend .legend-partial { background: #d78b13; }
+.omni-legend .legend-planned { background: var(--omni-planned); }
+
+.omni-player {
+  padding: clamp(1rem, 3vw, 1.6rem);
+  border: 1px solid var(--omni-border);
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--md-default-fg-color) 3%, var(--omni-panel));
+}
+
+.player-heading { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 1rem; }
+.player-heading h2 { margin: 0; }
+.player-heading label { display: grid; gap: 0.3rem; color: var(--omni-muted); font-size: 0.82rem; }
+.player-heading select { max-width: 100%; padding: 0.55rem 0.7rem; border: 1px solid var(--omni-border); border-radius: 0.4rem; color: var(--omni-ink); background: var(--omni-panel); }
+.omni-eyebrow { margin: 0 0 0.25rem; color: var(--md-accent-fg-color); font-size: 0.72rem; font-weight: 750; letter-spacing: 0.11em; }
+.omni-flow-summary { min-height: 2.8em; margin: 1.2rem 0 0.5rem; }
+.omni-flow-step { min-height: 3.2em; margin: 0.5rem 0 1rem; padding: 0.8rem 1rem; border-left: 3px solid var(--md-accent-fg-color); background: var(--omni-panel); }
+.omni-controls { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.omni-controls button { min-width: 4.4rem; padding: 0.5rem 0.8rem; border: 1px solid var(--omni-border); border-radius: 0.45rem; color: var(--omni-ink); background: var(--omni-panel); cursor: pointer; }
+.omni-controls button:hover { border-color: var(--md-accent-fg-color); }
+.omni-controls button:active { transform: translateY(1px); }
+.omni-player-note { margin: 0.9rem 0 0; color: var(--omni-muted); font-size: 0.8rem; }
+
+.omni-architecture details { margin: 0.55rem 0; padding: 0.65rem 0.85rem; border: 1px solid var(--omni-border); border-radius: 0.55rem; }
+.omni-architecture details[open] { background: color-mix(in srgb, var(--md-default-fg-color) 2.5%, var(--omni-panel)); }
+.omni-architecture summary { cursor: pointer; font-weight: 650; }
+.omni-architecture details p:last-child { margin-bottom: 0; }
+
+@keyframes omni-flow-dash { to { stroke-dashoffset: -28; } }
+
+@media (max-width: 600px) {
+  .omni-map { min-width: 820px; }
+  .player-heading { align-items: stretch; }
+  .player-heading label { width: 100%; }
+  .player-heading select { width: 100%; }
+  .omni-controls button { flex: 1 1 28%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .omni-flow-links path.is-active { animation: none; }
+  .omni-controls button:active { transform: none; }
+}

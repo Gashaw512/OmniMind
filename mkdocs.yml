@@ -6,6 +6,10 @@ repo_url: https://github.com/Gashaw512/OmniMind
 edit_uri: edit/master/docs/
 docs_dir: docs
 site_dir: site
+extra_css:
+  - assets/architecture.css
+extra_javascript:
+  - assets/architecture.js
 
 exclude_docs: |
   archive/**
@@ -63,6 +67,7 @@ nav:
       - Docker Compose: deployment/docker.md
       - Self-hosting: deployment/self-hosted.md
   - Architecture:
+      - How OmniMind connects: architecture/connects.md
       - Overview: architecture/overview.md
       - Module boundaries: architecture/modules.md
       - Data model: architecture/data-model.md

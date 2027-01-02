@@ -1,5 +1,7 @@
 # Upload a document and search it
 
+See [How OmniMind connects](../architecture/connects.md) for the current architecture, identity boundary, and ingestion/retrieval walkthroughs.
+
 This walkthrough uses Bash, `curl`, `jq`, and the Compose API/worker. On Windows, use WSL or Git Bash with those tools. It ends with retrieved text and source metadata; the current API does not generate an assistant answer.
 
 ## Start the services
