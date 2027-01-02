@@ -79,6 +79,43 @@ def _compose_args(env_file: Path) -> list[str]:
     ]
 
 
+def _print_output(label: str, output: str, *, line_limit: int = 300) -> None:
+    if not output.strip():
+        return
+    lines = output.rstrip().splitlines()
+    omitted = max(0, len(lines) - line_limit)
+    print(f"--- {label} ---", file=sys.stderr)
+    if omitted:
+        print(f"[{omitted} earlier lines omitted]", file=sys.stderr)
+    print("\n".join(lines[-line_limit:]), file=sys.stderr)
+
+
+def _show_compose_diagnostics(env_file: Path) -> None:
+    print("--- Docker Compose service status (including stopped services) ---", file=sys.stderr)
+    status = _compose(env_file, "ps", "--all", check=False)
+    _print_output("service status", status.stdout)
+    _print_output("service status errors", status.stderr)
+
+    print("--- Docker Compose service logs (last 150 lines per service) ---", file=sys.stderr)
+    logs = _compose(
+        env_file,
+        "logs",
+        "--no-color",
+        "--timestamps",
+        "--tail",
+        "150",
+        "postgres",
+        "redis",
+        "migrate",
+        "api",
+        "worker",
+        "keycloak",
+        check=False,
+    )
+    _print_output("service logs", logs.stdout)
+    _print_output("service log errors", logs.stderr)
+
+
 def _compose(env_file: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
     try:
         result = subprocess.run(
@@ -91,6 +128,14 @@ def _compose(env_file: Path, *args: str, check: bool = True) -> subprocess.Compl
     except FileNotFoundError as exc:
         raise DemoError("Docker Compose is required to run this demo") from exc
     if check and result.returncode:
+        print(
+            f"Docker Compose command failed with exit {result.returncode}: {' '.join(args)}",
+            file=sys.stderr,
+        )
+        _print_output("Docker Compose stdout", result.stdout)
+        _print_output("Docker Compose stderr", result.stderr)
+        if args and args[0] in {"up", "build", "run"}:
+            _show_compose_diagnostics(env_file)
         raise DemoError(f"Docker Compose {args[0]} failed (exit {result.returncode})")
     return result
 
@@ -511,8 +556,24 @@ def up() -> int:
             )
             _compose(env_file, "up", "--detach", "--build")
             _scenario(env_file, environment)
-        except Exception:
-            _compose(env_file, "down", "--volumes", "--remove-orphans", check=False)
+        except BaseException:
+            try:
+                cleanup = _compose(env_file, "down", "--volumes", "--remove-orphans", check=False)
+            except Exception as cleanup_error:
+                print(
+                    "Identity demo cleanup could not run "
+                    f"({type(cleanup_error).__name__}); the CI cleanup step will retry.",
+                    file=sys.stderr,
+                )
+            else:
+                if cleanup.returncode:
+                    print(
+                        f"Identity demo cleanup failed with exit {cleanup.returncode}; "
+                        "the CI cleanup step will retry.",
+                        file=sys.stderr,
+                    )
+                    _print_output("cleanup stdout", cleanup.stdout)
+                    _print_output("cleanup stderr", cleanup.stderr)
             raise
     return 0
 
