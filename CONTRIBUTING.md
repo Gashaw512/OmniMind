@@ -63,7 +63,7 @@ PostgreSQL is required to test database behavior. SQLite cannot validate Postgre
 
 ## Security expectations
 
-The host application remains responsible for authenticating its end users and enforcing their permissions. OmniMind currently authenticates organization or workspace integrations with scoped API keys; it does not enforce end-user, group, or document-level ACLs.
+OmniMind authenticates organization/workspace integrations with scoped API keys and can optionally verify an end-user token from server-configured identity-provider settings. It does not enforce end-user, group, or document-level ACLs, so applications must continue to enforce user permissions themselves. See the [verified identity guide](docs/security/user-identity.md).
 
 Contributions must preserve host-application authorization, tenant isolation, PostgreSQL RLS, database-role restrictions, input validation, and secret handling. Never:
 

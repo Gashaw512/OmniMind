@@ -74,6 +74,7 @@ nav:
           - API-first development: architecture/decisions/ADR-006-api-first.md
   - Security:
       - Security model: security/model.md
+      - Verified user identity: security/user-identity.md
       - Tenancy review and evidence: security/tenancy-review.md
   - Development:
       - Environment setup: development/setup.md

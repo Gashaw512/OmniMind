@@ -6,7 +6,7 @@ All routes are under `/v1`. A running API publishes the OpenAPI document at `/v1
 
 Organization creation uses the server-configured `OMNIMIND_BOOTSTRAP_API_KEY` in the `X-OmniMind-Bootstrap-Key` header. The response includes the initial API-key secret once. Use that key to create a narrower integration key, then store the returned secret securely. Normal requests send `Authorization: Bearer <key>`.
 
-Keys have scopes and may be restricted to a workspace. They expire, can be revoked, and can be rotated. The API key represents an organization/workspace integration, not an end user. See the [security model](../security/model.md) before using search for user-specific data.
+Keys have scopes and may be restricted to a workspace. They expire, can be revoked, and can be rotated. Each key lineage has a stable `application_id`. An optional verified user token may be sent in `X-OmniMind-User-Token`; the application key remains required in `Authorization`. Without a user token, current behavior is unchanged. An invalid supplied user token returns 401. User identity is not yet used to restrict document access. See [verified user identity](../security/user-identity.md) and the [security model](../security/model.md).
 
 ## Routes
 

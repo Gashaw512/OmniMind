@@ -17,7 +17,7 @@ The complete role and policy design is in the [security model](../security/model
 
 ## Current access limits
 
-OmniMind enforces API-key scopes and organization/optional workspace boundaries. It does not authenticate end users or enforce group and document ACLs. A host application can retain its own identity provider, but the current API cannot accept a trusted user entitlement context for search. Do not expose organization-wide keys to clients or use them as proof of user-specific access.
+OmniMind enforces API-key scopes and organization/optional workspace boundaries. It can also verify an optional server-configured end-user token and bind it to an existing active organization user. This identity is not yet used to enforce group or document ACLs. A host application must continue enforcing user permissions itself. Do not expose organization-wide keys to clients or treat verified identity as proof of document access.
 
 ## Before production use
 

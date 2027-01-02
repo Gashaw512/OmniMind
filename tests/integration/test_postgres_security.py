@@ -1,3 +1,5 @@
+import base64
+import importlib.util
 import json
 import os
 import time
@@ -6,9 +8,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, delete, select, text, update
+from sqlalchemy import create_engine, delete, func, select, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -24,12 +28,14 @@ from packages.identity.models import (
     Document,
     DocumentChunk,
     DocumentVersion,
+    ExternalUserIdentity,
     IngestionJob,
     KnowledgeBase,
     Membership,
     User,
     Workspace,
 )
+from packages.identity.user_tokens import ProviderConfiguration, UserTokenVerifier
 
 pytestmark = pytest.mark.integration
 
@@ -92,6 +98,111 @@ def worker_engine():
     engine = create_engine(url, pool_size=2, max_overflow=0)
     yield engine
     engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def migration_engine():
+    url = _test_database_url(
+        "OMNIMIND_MIGRATION_DATABASE_URL",
+        "Set OMNIMIND_MIGRATION_DATABASE_URL to seed trusted user identities in PostgreSQL tests",
+    )
+    engine = create_engine(url, pool_size=2, max_overflow=0, pool_pre_ping=True)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def identity_client(monkeypatch):
+    async def allow(_subject):
+        return True, 60
+
+    monkeypatch.setattr(limiter, "allow", allow)
+    had_verifier = hasattr(app.state, "user_token_verifier")
+    old_verifier = getattr(app.state, "user_token_verifier", None)
+    client = TestClient(app)
+    try:
+        yield client
+    finally:
+        client.close()
+        if had_verifier:
+            app.state.user_token_verifier = old_verifier
+        else:
+            delattr(app.state, "user_token_verifier")
+
+
+def _rsa_identity_material(kid: str = "local-key-1"):
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    numbers = private_key.public_key().public_numbers()
+
+    def encode_integer(value: int) -> str:
+        size = max(1, (value.bit_length() + 7) // 8)
+        return base64.urlsafe_b64encode(value.to_bytes(size, "big")).rstrip(b"=").decode()
+
+    jwk = {
+        "kty": "RSA",
+        "kid": kid,
+        "use": "sig",
+        "key_ops": ["verify"],
+        "alg": "RS256",
+        "n": encode_integer(numbers.n),
+        "e": encode_integer(numbers.e),
+    }
+    return private_key, jwk
+
+
+def _signed_identity_token(
+    private_key,
+    *,
+    subject: str,
+    client_id: str,
+    issuer: str = "https://idp.example.test/realm",
+    audience: str = "omnimind-api",
+    kid: str = "local-key-1",
+) -> str:
+    now = int(time.time())
+    return jwt.encode(
+        {
+            "iss": issuer,
+            "sub": subject,
+            "aud": audience,
+            "exp": now + 120,
+            "nbf": now - 1,
+            "azp": client_id,
+        },
+        private_key,
+        algorithm="RS256",
+        headers={"kid": kid},
+    )
+
+
+def _link_identity(migration_engine, organization_id, user_id, issuer, subject) -> None:
+    with Session(migration_engine) as session:
+        session.add(
+            ExternalUserIdentity(
+                id=uuid.uuid4(),
+                organization_id=organization_id,
+                user_id=user_id,
+                issuer=issuer,
+                subject=subject,
+            )
+        )
+        session.commit()
+
+
+def _configure_identity_verifier(client, providers, jwk) -> None:
+    client.app.state.user_token_verifier = UserTokenVerifier(
+        providers, jwks_fetch=lambda _url: {"keys": [jwk]}
+    )
+
+
+def _identity_provider(organization_id, application_id, client_id="bank-server"):
+    return ProviderConfiguration(
+        organization_id=organization_id,
+        issuer="https://idp.example.test/realm",
+        audience="omnimind-api",
+        jwks_url="https://idp.example.test/realm/jwks",
+        clients={client_id: application_id},
+    )
 
 
 def _bootstrap_tenant(bootstrap_engine, *, expires_at=None) -> Tenant:
@@ -858,18 +969,9 @@ def test_workspace_api_keys_cannot_access_documents_in_sibling_workspace(
             ).first()
             is not None
         )
-        assert (
-            session.scalars(
-                select(IngestionJob).where(IngestionJob.document_id == document_b_id)
-            ).all()
-            == []
-        )
-        assert (
-            session.scalars(
-                select(IngestionJob).where(IngestionJob.document_id == document_a_id)
-            ).first()
-            is not None
-        )
+        # Runtime intentionally has column-only SELECT on jobs. Verify that RLS
+        # exposes exactly the workspace A job without requesting restricted columns.
+        assert len(session.scalars(select(IngestionJob.created_at)).all()) == 1
 
         document_update = session.execute(
             update(Document).where(Document.id == document_b_id).values(filename="tampered.txt")
@@ -1107,3 +1209,340 @@ def test_quickstart_sample_upload_and_search(tenants, worker_engine, monkeypatch
     assert result["document_id"] == str(document_id)
     assert result["filename"] == "refund-policy.md"
     assert "30 calendar days" in result["content"]
+
+
+def test_user_token_is_optional_and_valid_identity_is_audited(
+    tenants, migration_engine, runtime_engine, identity_client
+) -> None:
+    first, _, _, _ = tenants
+    issuer = "https://idp.example.test/realm"
+    subject = "employee-identity-1"
+    _link_identity(migration_engine, first.organization_id, first.user_id, issuer, subject)
+    private_key, jwk = _rsa_identity_material()
+    _configure_identity_verifier(
+        identity_client,
+        [_identity_provider(first.organization_id, first.key_id)],
+        jwk,
+    )
+    auth = {"Authorization": f"Bearer {first.api_key}"}
+
+    without_user = identity_client.get("/v1/organizations", headers=auth)
+    assert without_user.status_code == 200, without_user.text
+
+    with Session(runtime_engine) as session:
+        bind_api_key(session, first.key_id, first.key_digest)
+        assert (
+            session.scalar(
+                select(func.count(AuditEvent.id)).where(
+                    AuditEvent.action.in_(["user_identity.accepted", "user_identity.rejected"])
+                )
+            )
+            == 0
+        )
+        clear_tenant(session)
+
+    token = _signed_identity_token(private_key, subject=subject, client_id="bank-server")
+    with_user = identity_client.get(
+        "/v1/organizations",
+        headers={**auth, "X-OmniMind-User-Token": token},
+    )
+    assert with_user.status_code == 200, with_user.text
+
+    with Session(runtime_engine) as session:
+        bind_api_key(session, first.key_id, first.key_digest)
+        accepted = session.scalar(
+            select(AuditEvent).where(AuditEvent.action == "user_identity.accepted")
+        )
+        assert accepted is not None
+        assert accepted.actor_api_key_id == first.key_id
+        assert accepted.actor_user_id == first.user_id
+        assert accepted.details == {"reason_code": "verified"}
+        clear_tenant(session)
+
+
+def test_invalid_user_token_rejects_without_key_only_fallback_and_is_audited(
+    tenants, migration_engine, runtime_engine, identity_client
+) -> None:
+    first, _, _, _ = tenants
+    _link_identity(
+        migration_engine,
+        first.organization_id,
+        first.user_id,
+        "https://idp.example.test/realm",
+        "employee-identity-2",
+    )
+    trusted_private_key, jwk = _rsa_identity_material()
+    attacker_private_key, _ = _rsa_identity_material()
+    _configure_identity_verifier(
+        identity_client,
+        [_identity_provider(first.organization_id, first.key_id)],
+        jwk,
+    )
+    forged = _signed_identity_token(
+        attacker_private_key, subject="employee-identity-2", client_id="bank-server"
+    )
+    assert trusted_private_key is not attacker_private_key
+    response = identity_client.get(
+        "/v1/organizations",
+        headers={
+            "Authorization": f"Bearer {first.api_key}",
+            "X-OmniMind-User-Token": forged,
+        },
+    )
+    assert response.status_code == 401
+    assert response.json()["error"]["message"] == "Invalid user token"
+
+    with Session(runtime_engine) as session:
+        bind_api_key(session, first.key_id, first.key_digest)
+        rejected = session.scalar(
+            select(AuditEvent).where(AuditEvent.action == "user_identity.rejected")
+        )
+        assert rejected is not None
+        assert rejected.actor_api_key_id == first.key_id
+        assert rejected.actor_user_id is None
+        assert rejected.details == {"reason_code": "signature_invalid"}
+        clear_tenant(session)
+
+
+def test_unlinked_inactive_and_cross_organization_users_are_rejected(
+    tenants, migration_engine, identity_client
+) -> None:
+    first, second, _, _ = tenants
+    issuer = "https://idp.example.test/realm"
+    _link_identity(migration_engine, first.organization_id, first.user_id, issuer, "employee-a")
+    private_key, jwk = _rsa_identity_material()
+    _configure_identity_verifier(
+        identity_client,
+        [
+            _identity_provider(first.organization_id, first.key_id, "bank-app-a"),
+            _identity_provider(second.organization_id, second.key_id, "bank-app-b"),
+        ],
+        jwk,
+    )
+
+    for tenant, subject, client_id in (
+        (first, "unknown-employee", "bank-app-a"),
+        (second, "employee-a", "bank-app-b"),
+    ):
+        token = _signed_identity_token(private_key, subject=subject, client_id=client_id)
+        response = identity_client.get(
+            "/v1/organizations",
+            headers={
+                "Authorization": f"Bearer {tenant.api_key}",
+                "X-OmniMind-User-Token": token,
+            },
+        )
+        assert response.status_code == 401
+
+
+def test_disabled_user_is_rejected(migration_engine, tenants, identity_client) -> None:
+    first, _, _, _ = tenants
+    issuer = "https://idp.example.test/realm"
+    subject = "employee-disabled"
+    _link_identity(migration_engine, first.organization_id, first.user_id, issuer, subject)
+    with Session(migration_engine) as session:
+        user = session.get(User, first.user_id)
+        assert user is not None
+        user.is_active = False
+        session.commit()
+
+    private_key, jwk = _rsa_identity_material()
+    _configure_identity_verifier(
+        identity_client,
+        [_identity_provider(first.organization_id, first.key_id)],
+        jwk,
+    )
+    token = _signed_identity_token(private_key, subject=subject, client_id="bank-server")
+    response = identity_client.get(
+        "/v1/organizations",
+        headers={
+            "Authorization": f"Bearer {first.api_key}",
+            "X-OmniMind-User-Token": token,
+        },
+    )
+    assert response.status_code == 401
+
+
+def test_application_binding_survives_api_key_rotation(
+    tenants, migration_engine, identity_client
+) -> None:
+    first, _, _, _ = tenants
+    subject = "employee-rotation"
+    _link_identity(
+        migration_engine,
+        first.organization_id,
+        first.user_id,
+        "https://idp.example.test/realm",
+        subject,
+    )
+    owner_auth = {"Authorization": f"Bearer {first.api_key}"}
+    created = identity_client.post(
+        "/v1/api-keys",
+        headers=owner_auth,
+        json={"name": "Rotation test", "scopes": ["organizations:read", "api_keys:manage"]},
+    )
+    assert created.status_code == 201, created.text
+    key_data = created.json()["api_key"]
+    unbound_private_key, unbound_jwk = _rsa_identity_material()
+    _configure_identity_verifier(
+        identity_client,
+        [_identity_provider(first.organization_id, first.key_id)],
+        unbound_jwk,
+    )
+    unbound_token = _signed_identity_token(
+        unbound_private_key, subject=subject, client_id="bank-server"
+    )
+    unbound = identity_client.get(
+        "/v1/organizations",
+        headers={
+            "Authorization": f"Bearer {created.json()['secret']}",
+            "X-OmniMind-User-Token": unbound_token,
+        },
+    )
+    assert unbound.status_code == 401
+
+    rotated = identity_client.post(f"/v1/api-keys/{key_data['id']}/rotate", headers=owner_auth)
+    assert rotated.status_code == 200, rotated.text
+    assert rotated.json()["api_key"]["application_id"] == key_data["application_id"]
+    bound_private_key, bound_jwk = _rsa_identity_material()
+    _configure_identity_verifier(
+        identity_client,
+        [
+            _identity_provider(
+                first.organization_id, uuid.UUID(key_data["application_id"]), "new-app"
+            )
+        ],
+        bound_jwk,
+    )
+    token = _signed_identity_token(bound_private_key, subject=subject, client_id="new-app")
+    response = identity_client.get(
+        "/v1/organizations",
+        headers={
+            "Authorization": f"Bearer {rotated.json()['secret']}",
+            "X-OmniMind-User-Token": token,
+        },
+    )
+    assert response.status_code == 200, response.text
+
+
+def test_external_identity_rls_and_tenant_foreign_key(runtime_engine, migration_engine, tenants):
+    first, second, _, _ = tenants
+    issuer = "https://idp.example.test/realm"
+    _link_identity(migration_engine, first.organization_id, first.user_id, issuer, "tenant-a")
+    _link_identity(migration_engine, second.organization_id, second.user_id, issuer, "tenant-b")
+
+    with Session(runtime_engine) as session:
+        bind_api_key(session, first.key_id, first.key_digest)
+        visible = session.scalars(select(ExternalUserIdentity)).all()
+        assert [(identity.organization_id, identity.user_id) for identity in visible] == [
+            (first.organization_id, first.user_id)
+        ]
+        with pytest.raises(DBAPIError):
+            session.execute(update(User).where(User.id == first.user_id).values(is_active=False))
+            session.commit()
+        session.rollback()
+        clear_tenant(session)
+
+    with Session(migration_engine) as session:
+        session.add(
+            ExternalUserIdentity(
+                id=uuid.uuid4(),
+                organization_id=first.organization_id,
+                user_id=second.user_id,
+                issuer=issuer,
+                subject="invalid-cross-tenant-link",
+            )
+        )
+        with pytest.raises(IntegrityError):
+            session.commit()
+        session.rollback()
+
+
+def test_trusted_identity_admin_command_links_disables_and_unlinks(
+    migration_engine, tenants, monkeypatch
+) -> None:
+    module_spec = importlib.util.spec_from_file_location(
+        "omnimind_manage_user_identity", Path("scripts/manage_user_identity.py")
+    )
+    assert module_spec is not None and module_spec.loader is not None
+    manage_user_identity = importlib.util.module_from_spec(module_spec)
+    module_spec.loader.exec_module(manage_user_identity)
+
+    first, _, _, _ = tenants
+    issuer = "https://idp.example.test/realm"
+    provider_settings = get_settings().model_copy(
+        update={
+            "environment": "development",
+            "migration_database_url": os.environ["OMNIMIND_MIGRATION_DATABASE_URL"],
+            "user_identity_providers": json.dumps(
+                [
+                    {
+                        "organization_id": str(first.organization_id),
+                        "issuer": issuer,
+                        "audience": "omnimind-api",
+                        "jwks_url": "https://idp.example.test/realm/jwks",
+                        "clients": {"bank-server": str(first.key_id)},
+                    }
+                ]
+            ),
+        }
+    )
+    monkeypatch.setattr(manage_user_identity, "get_settings", lambda: provider_settings)
+    common = [
+        "--organization-id",
+        str(first.organization_id),
+        "--user-id",
+        str(first.user_id),
+    ]
+    assert (
+        manage_user_identity.main(
+            [
+                "link",
+                *common,
+                "--issuer",
+                issuer,
+                "--subject",
+                "operator-linked-subject",
+            ]
+        )
+        == 0
+    )
+    assert manage_user_identity.main(["disable", *common]) == 0
+    assert (
+        manage_user_identity.main(
+            [
+                "unlink",
+                "--organization-id",
+                str(first.organization_id),
+                "--issuer",
+                issuer,
+                "--subject",
+                "operator-linked-subject",
+            ]
+        )
+        == 0
+    )
+    with Session(migration_engine) as session:
+        user = session.get(User, first.user_id)
+        assert user is not None and not user.is_active
+        assert (
+            session.scalar(
+                select(ExternalUserIdentity).where(
+                    ExternalUserIdentity.organization_id == first.organization_id,
+                    ExternalUserIdentity.issuer == issuer,
+                    ExternalUserIdentity.subject == "operator-linked-subject",
+                )
+            )
+            is None
+        )
+        actions = set(
+            session.scalars(
+                select(AuditEvent.action).where(
+                    AuditEvent.resource_id == first.user_id,
+                    AuditEvent.action.in_(
+                        ["user_identity.linked", "user.disabled", "user_identity.unlinked"]
+                    ),
+                )
+            )
+        )
+        assert actions == {"user_identity.linked", "user.disabled", "user_identity.unlinked"}

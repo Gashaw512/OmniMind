@@ -14,6 +14,8 @@ from apps.api.body_limits import UploadRequestBodyLimitMiddleware
 from apps.api.routes import router
 from packages.core.config import get_settings
 from packages.core.rate_limit import RateLimitUnavailable, limiter
+from packages.identity.api_keys import identity_rate_limit_subject, inspect_key
+from packages.identity.user_tokens import UserTokenVerifier
 
 settings = get_settings()
 logger = logging.getLogger("omnimind.http")
@@ -21,7 +23,8 @@ REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+    application.state.user_token_verifier = UserTokenVerifier.from_settings(settings)
     yield
     await limiter.close()
 
@@ -79,6 +82,28 @@ async def request_context(request: Request, call_next: RequestResponseEndpoint) 
             )
             rate_response.headers["Retry-After"] = str(retry_after)
             return rate_response
+        user_token = request.headers.get("X-OmniMind-User-Token")
+        authorization = request.headers.get("Authorization", "")
+        if user_token is not None and authorization.startswith("Bearer "):
+            key_material = inspect_key(authorization.removeprefix("Bearer ").strip())
+            if key_material is not None:
+                try:
+                    identity_allowed, identity_retry_after = await limiter.allow(
+                        f"user_identity:{identity_rate_limit_subject(*key_material)}"
+                    )
+                except RateLimitUnavailable:
+                    return _error_response(
+                        request,
+                        503,
+                        "rate_limit_backend_unavailable",
+                        "Request admission is temporarily unavailable",
+                    )
+                if not identity_allowed:
+                    rate_response = _error_response(
+                        request, 429, "rate_limit_exceeded", "Request rate limit exceeded"
+                    )
+                    rate_response.headers["Retry-After"] = str(identity_retry_after)
+                    return rate_response
     try:
         response = await call_next(request)
     except Exception as exc:

@@ -7,7 +7,7 @@ OmniMind is a modular monolith. The API and worker are separate processes, but s
 | `apps/api` | FastAPI routes, authentication dependencies, and public request/response schemas |
 | `apps/worker` | PostgreSQL-backed job claiming, lease recovery, retries, and document processing |
 | `packages/core` | Settings, database sessions, tenant context, and request rate limiting |
-| `packages/identity` | Organization, membership, key, workspace, knowledge-base, document, version, and job models |
+| `packages/identity` | Organization, membership, API-key lineage, external user identity, workspace, knowledge-base, document, version, and job models; user-token verification |
 | `packages/knowledge` | File validation, extraction, normalization, chunking, and local filesystem storage |
 | `migrations` | Alembic schema, grants, constraints, and row-level security policies |
 
