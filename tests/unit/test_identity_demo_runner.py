@@ -96,16 +96,118 @@ def test_valid_user_search_uses_token_immediately_before_request(
         events.append(f"token:{username}")
         return f"token-for-{username}", 0
 
-    def search(_api_key: str, token: str | None) -> tuple[int, set[str]]:
+    def search_diagnostic(_api_key: str, token: str | None) -> tuple[int, set[str], dict[str, str]]:
         events.append(f"search:{token}")
-        return 200, {"policy-a", "policy-b"}
+        return 200, {"policy-a", "policy-b"}, {}
 
     monkeypatch.setattr(identity_demo, "_token", issue_token)
-    monkeypatch.setattr(identity_demo, "_search", search)
+    monkeypatch.setattr(identity_demo, "_search_diagnostic", search_diagnostic)
 
     result = identity_demo._valid_user_search(
-        "fake-key", "teller", "fake-password", {"policy-a", "policy-b"}
+        Path("demo.env"),
+        "demo-organization",
+        "fake-key",
+        "teller",
+        "fake-password",
+        {"policy-a", "policy-b"},
     )
 
     assert result == ("token-for-teller", 200, {"policy-a", "policy-b"})
     assert events == ["token:teller", "search:token-for-teller"]
+
+
+def test_search_diagnostic_preserves_request_contract_without_printing_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[object, ...]] = []
+
+    def api(*args: object, **kwargs: object) -> tuple[int, dict[str, object]]:
+        calls.append((*args, kwargs))
+        return 401, {
+            "error": {"code": "http_401", "message": "Invalid user token"},
+            "request_id": "request-123",
+        }
+
+    monkeypatch.setattr(identity_demo, "_api", api)
+
+    status_code, documents, diagnostic = identity_demo._search_diagnostic(
+        "fake-api-key", "fake-user-token"
+    )
+
+    assert status_code == 401
+    assert documents == set()
+    assert diagnostic == {
+        "code": "http_401",
+        "message": "Invalid user token",
+        "request_id": "request-123",
+    }
+    assert calls[0][0:2] == ("POST", "/v1/retrieval/search")
+    assert calls[0][2] == {
+        "api_key": "fake-api-key",
+        "user_token": "fake-user-token",
+        "payload": {"query": identity_demo.SEARCH_QUERY, "limit": 10},
+    }
+
+
+def test_api_uses_expected_url_and_separate_application_and_user_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, object] = {}
+
+    def request(method: str, url: str, **kwargs: object) -> tuple[int, dict[str, object]]:
+        captured.update(method=method, url=url, **kwargs)
+        return 200, {}
+
+    monkeypatch.setattr(identity_demo, "_request", request)
+
+    identity_demo._api(
+        "POST",
+        "/v1/retrieval/search",
+        api_key="fake-api-key",
+        user_token="fake-user-token",
+        payload={"query": "fake text", "limit": 2},
+    )
+
+    assert captured["method"] == "POST"
+    assert captured["url"] == f"{identity_demo.API_HOST_URL}/v1/retrieval/search"
+    assert captured["headers"] == {
+        "Authorization": "Bearer fake-api-key",
+        "X-OmniMind-User-Token": "fake-user-token",
+        "Content-Type": "application/json",
+    }
+
+
+def test_valid_user_search_includes_audit_reason_on_auth_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(identity_demo, "_token", lambda *_: ("fake-token", 0))
+    monkeypatch.setattr(
+        identity_demo,
+        "_search_diagnostic",
+        lambda *_: (
+            401,
+            set(),
+            {"code": "http_401", "message": "Invalid user token", "request_id": "req-1"},
+        ),
+    )
+    monkeypatch.setattr(
+        identity_demo,
+        "_audit_rows",
+        lambda *_: [
+            {
+                "action": "user_identity.rejected",
+                "user_id": None,
+                "reason_code": "issuer_not_configured_for_organization",
+            }
+        ],
+    )
+
+    with pytest.raises(identity_demo.DemoError, match="issuer_not_configured_for_organization"):
+        identity_demo._valid_user_search(
+            Path("demo.env"),
+            "org-1",
+            "fake-api-key",
+            "teller",
+            "fake-password",
+            {"doc-1"},
+        )

@@ -116,6 +116,22 @@ def _show_compose_diagnostics(env_file: Path) -> None:
     _print_output("service log errors", logs.stderr)
 
 
+def _show_api_logs(env_file: Path) -> None:
+    """Print API logs on scenario failures; requests and credentials are not logged by the API."""
+    logs = _compose(
+        env_file,
+        "logs",
+        "--no-color",
+        "--timestamps",
+        "--tail",
+        "100",
+        "api",
+        check=False,
+    )
+    _print_output("sanitized API logs", logs.stdout)
+    _print_output("API log errors", logs.stderr)
+
+
 def _compose(env_file: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
     try:
         result = subprocess.run(
@@ -299,6 +315,11 @@ def _has_audit(rows: list[dict[str, Any]], action: str, user_id: str | None, rea
 
 
 def _search(api_key: str, token: str | None) -> tuple[int, set[str]]:
+    status_code, document_ids, _ = _search_diagnostic(api_key, token)
+    return status_code, document_ids
+
+
+def _search_diagnostic(api_key: str, token: str | None) -> tuple[int, set[str], dict[str, str]]:
     status_code, body = _api(
         "POST",
         "/v1/retrieval/search",
@@ -307,11 +328,25 @@ def _search(api_key: str, token: str | None) -> tuple[int, set[str]]:
         payload={"query": SEARCH_QUERY, "limit": 10},
     )
     results = body.get("results", []) if isinstance(body, dict) else []
-    return status_code, {
+    document_ids = {
         str(result["document_id"])
         for result in results
         if isinstance(result, dict) and "document_id" in result
     }
+    error = body.get("error", {}) if isinstance(body, dict) else {}
+    message = error.get("message") if isinstance(error, dict) else None
+    code = error.get("code") if isinstance(error, dict) else None
+    request_id = body.get("request_id") if isinstance(body, dict) else None
+    diagnostic = {
+        name: value[:128]
+        for name, value in (
+            ("code", code),
+            ("message", message),
+            ("request_id", request_id),
+        )
+        if isinstance(value, str)
+    }
+    return status_code, document_ids, diagnostic
 
 
 def _search_failure(
@@ -325,14 +360,30 @@ def _search_failure(
 
 
 def _valid_user_search(
-    api_key: str, username: str, password: str, expected_documents: set[str]
+    env_file: Path,
+    organization_id: str,
+    api_key: str,
+    username: str,
+    password: str,
+    expected_documents: set[str],
 ) -> tuple[str, int, set[str]]:
     """Issue a short-lived token immediately before using it in the demo."""
     token, _ = _token(username, password)
-    status_code, document_ids = _search(api_key, token)
+    status_code, document_ids, diagnostic = _search_diagnostic(api_key, token)
     if status_code != 200 or document_ids != expected_documents:
+        try:
+            decisions = _audit_rows(env_file, organization_id)
+        except DemoError:
+            reason = "unavailable"
+        else:
+            rejected = [row for row in decisions if row.get("action") == "user_identity.rejected"]
+            reason_value = rejected[-1].get("reason_code") if rejected else None
+            reason = reason_value if isinstance(reason_value, str) else "no rejection record"
         raise _search_failure(
-            f"Valid {username} search", status_code, document_ids, expected_documents
+            f"Valid {username} search ({diagnostic}; identity_reason={reason})",
+            status_code,
+            document_ids,
+            expected_documents,
         )
     return token, status_code, document_ids
 
@@ -470,7 +521,12 @@ def _scenario(env_file: Path, environment: dict[str, str]) -> None:
         user["username"]: user["credentials"][0]["value"] for user in realm["users"]
     }
     teller_token, teller_status, teller_documents = _valid_user_search(
-        api_key, "teller", credential_by_username["teller"], document_ids
+        env_file,
+        organization_id,
+        api_key,
+        "teller",
+        credential_by_username["teller"],
+        document_ids,
     )
 
     forged_parts = teller_token.split(".")
@@ -480,7 +536,12 @@ def _scenario(env_file: Path, environment: dict[str, str]) -> None:
     forged_status, _ = _search(api_key, forged_token)
 
     loan_token, loan_status, loan_documents = _valid_user_search(
-        api_key, "loan-officer", credential_by_username["loan-officer"], document_ids
+        env_file,
+        organization_id,
+        api_key,
+        "loan-officer",
+        credential_by_username["loan-officer"],
+        document_ids,
     )
 
     expired_token, expires_at = _token("loan-officer", credential_by_username["loan-officer"])
@@ -579,6 +640,14 @@ def up() -> int:
             _compose(env_file, "up", "--detach", "--build")
             _scenario(env_file, environment)
         except BaseException:
+            try:
+                _show_api_logs(env_file)
+            except Exception as diagnostic_error:
+                print(
+                    "API log collection failed "
+                    f"({type(diagnostic_error).__name__}); continuing cleanup.",
+                    file=sys.stderr,
+                )
             try:
                 cleanup = _compose(env_file, "down", "--volumes", "--remove-orphans", check=False)
             except Exception as cleanup_error:
