@@ -21,7 +21,7 @@
           "protocolMapper": "oidc-audience-mapper",
           "consentRequired": false,
           "config": {
-            "included.client.audience": "omnimind-api",
+            "included.custom.audience": "omnimind-api",
             "id.token.claim": "false",
             "access.token.claim": "true"
           }

@@ -29,6 +29,7 @@ TELLER_ID = "11111111-1111-4111-8111-111111111111"
 LOAN_OFFICER_ID = "22222222-2222-4222-8222-222222222222"
 SEARCH_QUERY = "identity demo operating policies account verification"
 DOCUMENTS = ("branch-policy.md", "loan-policy.md")
+REQUIRED_USER_TOKEN_CLAIMS = frozenset({"iss", "sub", "aud", "exp", "nbf", "azp"})
 
 
 class DemoError(RuntimeError):
@@ -245,6 +246,25 @@ def _api(
     return _request(method, f"{API_HOST_URL}{path}", headers=headers, body=body)
 
 
+def _token_claims(access_token: str) -> dict[str, Any]:
+    """Read claim names for demo diagnostics; the API remains the trust boundary."""
+    try:
+        encoded_claims = access_token.split(".")[1]
+        claims = json.loads(
+            base64.urlsafe_b64decode(encoded_claims + "=" * (-len(encoded_claims) % 4))
+        )
+    except (IndexError, ValueError, json.JSONDecodeError):
+        raise DemoError("Keycloak returned a token without a readable claims payload") from None
+    if not isinstance(claims, dict):
+        raise DemoError("Keycloak returned a token with an invalid claims payload")
+    missing_claims = sorted(REQUIRED_USER_TOKEN_CLAIMS - claims.keys())
+    if missing_claims:
+        raise DemoError(
+            "Keycloak access token is missing required claim(s): " + ", ".join(missing_claims)
+        )
+    return claims
+
+
 def _token(username: str, password: str) -> tuple[str, int]:
     body = urllib.parse.urlencode(
         {
@@ -263,14 +283,11 @@ def _token(username: str, password: str) -> tuple[str, int]:
     access_token = response.get("access_token")
     if status_code != 200 or not isinstance(access_token, str):
         raise DemoError(f"Keycloak did not issue a token for the fake {username} user")
+    claims = _token_claims(access_token)
     try:
-        encoded_claims = access_token.split(".")[1]
-        claims = json.loads(
-            base64.urlsafe_b64decode(encoded_claims + "=" * (-len(encoded_claims) % 4))
-        )
         expires_at = int(claims["exp"])
-    except (IndexError, KeyError, ValueError, json.JSONDecodeError):
-        raise DemoError("Keycloak returned a token without a readable expiry claim") from None
+    except (TypeError, ValueError):
+        raise DemoError("Keycloak returned a token with an invalid expiry claim") from None
     return access_token, expires_at
 
 

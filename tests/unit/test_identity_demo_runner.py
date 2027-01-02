@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import base64
 import importlib.util
+import json
 import subprocess
 from pathlib import Path
 
@@ -211,3 +213,34 @@ def test_valid_user_search_includes_audit_reason_on_auth_failure(
             "fake-password",
             {"doc-1"},
         )
+
+
+def test_demo_realm_uses_custom_audience_for_non_client_api_identifier() -> None:
+    realm = json.loads(
+        (identity_demo.DEMO / "realm" / "omnimind-demo-realm.json").read_text(encoding="utf-8")
+    )
+    client = next(item for item in realm["clients"] if item["clientId"] == identity_demo.CLIENT_ID)
+    audience_mapper = next(
+        item
+        for item in client["protocolMappers"]
+        if item["protocolMapper"] == "oidc-audience-mapper"
+    )
+
+    assert audience_mapper["config"]["included.custom.audience"] == identity_demo.AUDIENCE
+    assert "included.client.audience" not in audience_mapper["config"]
+    assert identity_demo.AUDIENCE not in {item["clientId"] for item in realm["clients"]}
+
+
+def test_demo_token_preflight_reports_missing_claim_name_without_claim_values() -> None:
+    claims = {
+        "iss": identity_demo.ISSUER,
+        "sub": identity_demo.TELLER_ID,
+        "exp": 1_800_000_000,
+        "nbf": 1_700_000_000,
+        "azp": identity_demo.CLIENT_ID,
+    }
+    payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+    token = f"header.{payload}.signature"
+
+    with pytest.raises(identity_demo.DemoError, match="missing required claim\\(s\\): aud"):
+        identity_demo._token_claims(token)
