@@ -38,6 +38,8 @@ Get-Content .env | ForEach-Object {
 
 Do not print the resulting environment or commit `.env`.
 
+Optional end-user token verification uses the server-only `OMNIMIND_USER_IDENTITY_PROVIDERS` setting. Leave it as `[]` when no provider is configured. See [verified user identity](../security/user-identity.md) for the provider format, HTTPS requirements, and trusted user-link command. This setting does not enable user-level document permissions.
+
 ## Run the PostgreSQL integration suite
 
 The suite connects with distinct runtime, bootstrap, test, worker, and migration principals. It must use the `omnimind_test` database. First initialize the Compose database and Redis:

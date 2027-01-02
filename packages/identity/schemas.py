@@ -22,6 +22,7 @@ class OrganizationRead(BaseModel):
 class ApiKeyCreated(BaseModel):
     organization: OrganizationRead
     api_key: str
+    application_id: UUID
 
 
 class ApiKeyCreate(BaseModel):
@@ -33,6 +34,7 @@ class ApiKeyCreate(BaseModel):
 
 class ApiKeyRead(BaseModel):
     id: UUID
+    application_id: UUID
     key_prefix: str
     name: str
     scopes: list[str]
@@ -51,8 +53,10 @@ class ApiKeySecretCreated(BaseModel):
 class Principal(BaseModel):
     organization_id: UUID
     api_key_id: UUID
+    application_id: UUID
     workspace_id: UUID | None
     scopes: frozenset[str]
+    user_id: UUID | None = None
 
 
 class ErrorBody(BaseModel):

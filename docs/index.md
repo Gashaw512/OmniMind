@@ -12,7 +12,7 @@ OmniMind is an open-source, API-first knowledge service for existing application
 
 The API uses scoped API keys and PostgreSQL row-level security for organization and optional workspace boundaries. A separate worker processes immutable document versions from durable PostgreSQL jobs. Search returns matching chunks and source metadata.
 
-OmniMind does not currently authenticate end users or enforce group/document permissions. Semantic retrieval, model-backed answers, connectors, SDKs, and agent execution are not implemented. See [project status](project/status.md) for verification details and the [roadmap](project/roadmap.md) for intended work.
+OmniMind can verify an optional OIDC-compatible end-user token alongside an application API key. This establishes identity only: user, group, and document permissions are not yet enforced. Semantic retrieval, model-backed answers, connectors, SDKs, and agent execution are also not implemented. See [project status](project/status.md) for verification details and the [roadmap](project/roadmap.md) for intended work.
 
 ## Technical reference
 

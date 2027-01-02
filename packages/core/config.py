@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     worker_database_url: str = ""
     bootstrap_api_key: str = ""
     api_key_pepper: str = ""
+    user_identity_providers: str = ""
+    user_identity_allow_http_in_development: bool = False
     redis_url: str = "redis://localhost:6379/0"
     rate_limit_requests: int = 120
     rate_limit_window_seconds: int = 60
@@ -37,6 +39,10 @@ class Settings(BaseSettings):
                 raise ValueError("OMNIMIND_BOOTSTRAP_DATABASE_URL is required outside development")
             if not self.redis_url:
                 raise ValueError("OMNIMIND_REDIS_URL is required outside development")
+            if self.user_identity_allow_http_in_development:
+                raise ValueError(
+                    "OMNIMIND_USER_IDENTITY_ALLOW_HTTP_IN_DEVELOPMENT is development-only"
+                )
         if self.rate_limit_requests < 1 or self.rate_limit_window_seconds < 1:
             raise ValueError("Rate limit values must be positive")
         if self.max_upload_bytes < 1:

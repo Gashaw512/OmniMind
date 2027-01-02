@@ -61,7 +61,7 @@ The key-create response includes metadata and the one-time secret. A representat
 }
 ```
 
-Do not put this organization integration key in browser JavaScript. The current key authenticates an organization or optional workspace integration; it does not carry an end-user identity or document-level permissions.
+Do not put this organization integration key in browser JavaScript. It authenticates an organization or optional workspace integration. An optional server-configured end-user token can establish identity, but does not provide document-level permissions. See [verified user identity](../security/user-identity.md).
 
 ## Create a knowledge base, upload, and wait for processing
 

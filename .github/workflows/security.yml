@@ -53,9 +53,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: write
     steps:
       - uses: actions/checkout@v6
       - uses: actions/dependency-review-action@v5
         with:
+          repo-token: ${{ github.token }}
+          comment-summary-in-pr: never
           fail-on-severity: high

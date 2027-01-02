@@ -2,7 +2,7 @@
 
 **Review scope:** API authentication, PostgreSQL ownership and privileges, RLS policy behavior, transaction context, tenant foreign keys, API-key lifecycle, and the local/CI database setup.
 
-**Current disposition:** remediation is implemented for the findings below. PostgreSQL controls and API-key lifecycle have targeted integration coverage. The complete suite passed against an isolated PostgreSQL 18.1 cluster using the repository's role bootstrap SQL and migrations: 25 passed, 1 Redis-dependent test skipped. The Docker Compose PostgreSQL 16 image and Redis service have not yet been verified together.
+**Current disposition:** remediation is implemented for the findings below. PostgreSQL controls and API-key lifecycle have targeted integration coverage. The current complete suite passed against an isolated PostgreSQL 18.1 cluster using repository role bootstrap SQL and migrations: 53 passed, 1 Redis-dependent test skipped. The Docker Compose PostgreSQL 16 image and Redis service have not yet been verified together.
 
 ## Findings
 

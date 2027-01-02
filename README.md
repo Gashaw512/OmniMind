@@ -13,10 +13,11 @@ OmniMind is an early, pre-release, open-source API-first knowledge service for e
 ## Current capabilities
 
 - Organization and workspace tenancy, scoped API keys, and PostgreSQL row-level security.
+- Optional verified end-user identity bound to server-configured issuer, client, organization, and application-key lineage.
 - Versioned PDF, DOCX, TXT, Markdown, CSV, and XLSX uploads processed by a separate worker using durable PostgreSQL jobs.
 - PostgreSQL full-text keyword search that returns matching chunks and source metadata.
 
-The API does not enforce end-user, group, or document-level permissions. Applications must enforce user permissions in their own backend. Semantic search, generated answers, SDKs, and external connectors are planned; agent execution is proposed. The full [project status](docs/project/status.md) records verification limits.
+Verified user identity does not yet change document access: end-user, group, and document-level permissions are not enforced. Applications must continue to enforce user permissions in their own backend. Semantic search, generated answers, SDKs, and external connectors are planned; agent execution is proposed. See [user identity configuration](docs/security/user-identity.md) and [project status](docs/project/status.md).
 
 ## Architecture
 

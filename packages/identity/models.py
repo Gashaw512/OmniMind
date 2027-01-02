@@ -49,6 +49,32 @@ class User(Timestamped, Base):
     )
     email: Mapped[str] = mapped_column(String(320), nullable=False)
     display_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    is_active: Mapped[bool] = mapped_column(
+        nullable=False, default=True, server_default=text("true")
+    )
+
+
+class ExternalUserIdentity(Base):
+    __tablename__ = "external_user_identities"
+    __table_args__ = (
+        UniqueConstraint(
+            "organization_id", "issuer", "subject", name="uq_external_identity_org_issuer_subject"
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "user_id"],
+            ["users.organization_id", "users.id"],
+            ondelete="CASCADE",
+            name="fk_external_identity_org_user",
+        ),
+        Index("ix_external_identity_org_user", "organization_id", "user_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    issuer: Mapped[str] = mapped_column(String(500), nullable=False)
+    subject: Mapped[str] = mapped_column(String(500), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class Membership(Timestamped, Base):
@@ -104,9 +130,11 @@ class ApiKey(Timestamped, Base):
             name="fk_api_keys_org_workspace",
         ),
         Index("ix_api_keys_org_active", "organization_id", "revoked_at", "expires_at"),
+        Index("ix_api_keys_org_application_id", "organization_id", "application_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    application_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     organization_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), nullable=False, index=True
     )
@@ -135,6 +163,11 @@ class AuditEvent(Base):
             name="fk_audit_events_actor_key",
         ),
         ForeignKeyConstraint(
+            ["organization_id", "actor_user_id"],
+            ["users.organization_id", "users.id"],
+            name="fk_audit_events_actor_user",
+        ),
+        ForeignKeyConstraint(
             ["organization_id", "workspace_id"],
             ["workspaces.organization_id", "workspaces.id"],
             name="fk_audit_events_org_workspace",
@@ -146,6 +179,7 @@ class AuditEvent(Base):
     organization_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     workspace_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
     actor_api_key_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
     action: Mapped[str] = mapped_column(String(80), nullable=False)
     resource_type: Mapped[str] = mapped_column(String(80), nullable=False)
     resource_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)

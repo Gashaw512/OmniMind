@@ -14,6 +14,7 @@ from fastapi import (
     Form,
     Header,
     HTTPException,
+    Request,
     UploadFile,
     status,
 )
@@ -36,9 +37,12 @@ from packages.identity.models import (
     Document,
     DocumentChunk,
     DocumentVersion,
+    ExternalUserIdentity,
     IngestionJob,
     KnowledgeBase,
+    Membership,
     Organization,
+    User,
     Workspace,
 )
 from packages.identity.schemas import (
@@ -59,6 +63,7 @@ from packages.identity.schemas import (
     WorkspaceCreate,
     WorkspaceRead,
 )
+from packages.identity.user_tokens import IdentityTokenError
 from packages.knowledge.ingestion import (
     SUPPORTED_EXTENSIONS,
 )
@@ -75,7 +80,9 @@ def _unauthorized() -> HTTPException:
 
 
 def _tenant_session_with_db(
+    request: Request,
     authorization: str | None = Header(default=None),
+    x_omnimind_user_token: str | None = Header(default=None),
     session: Session = Depends(get_session),
 ) -> Generator[tuple[Principal, Session], None, None]:
     if not authorization or not authorization.startswith("Bearer "):
@@ -87,7 +94,7 @@ def _tenant_session_with_db(
     row = (
         session.execute(
             text(
-                "SELECT organization_id, api_key_id, workspace_id, scopes "
+                "SELECT organization_id, api_key_id, application_id, workspace_id, scopes "
                 "FROM public.omnimind_authenticate_api_key(:key_id, :key_digest)"
             ),
             {"key_id": key_id, "key_digest": digest},
@@ -97,19 +104,103 @@ def _tenant_session_with_db(
     )
     if row is None:
         raise _unauthorized()
-    principal = Principal(
-        organization_id=row["organization_id"],
-        api_key_id=row["api_key_id"],
-        workspace_id=row["workspace_id"],
-        scopes=frozenset(row["scopes"]),
-    )
     bind_api_key(session, key_id, digest)
     # The auth function updates last_used_at; commit it before application work starts.
     session.commit()
+    user_id: UUID | None = None
+    if x_omnimind_user_token is not None:
+        verifier = request.app.state.user_token_verifier
+        try:
+            external_identity = verifier.verify(
+                x_omnimind_user_token,
+                organization_id=row["organization_id"],
+                application_id=row["application_id"],
+            )
+        except IdentityTokenError as exc:
+            _record_identity_check(
+                session,
+                organization_id=row["organization_id"],
+                api_key_id=row["api_key_id"],
+                user_id=None,
+                accepted=False,
+                reason_code=exc.reason_code,
+            )
+            raise HTTPException(status_code=401, detail="Invalid user token") from None
+
+        identity = session.scalar(
+            select(ExternalUserIdentity).where(
+                ExternalUserIdentity.organization_id == row["organization_id"],
+                ExternalUserIdentity.issuer == external_identity.issuer,
+                ExternalUserIdentity.subject == external_identity.subject,
+            )
+        )
+        user = session.get(User, identity.user_id) if identity is not None else None
+        if identity is None:
+            reason_code = "user_not_linked"
+        elif user is None or not user.is_active:
+            user_id = identity.user_id
+            reason_code = "user_inactive"
+        elif (
+            session.scalar(
+                select(Membership.id).where(
+                    Membership.organization_id == row["organization_id"],
+                    Membership.user_id == identity.user_id,
+                )
+            )
+            is None
+        ):
+            user_id = identity.user_id
+            reason_code = "membership_missing"
+        else:
+            user_id = identity.user_id
+            reason_code = "verified"
+
+        accepted = reason_code == "verified"
+        _record_identity_check(
+            session,
+            organization_id=row["organization_id"],
+            api_key_id=row["api_key_id"],
+            user_id=user_id,
+            accepted=accepted,
+            reason_code=reason_code,
+        )
+        if not accepted:
+            raise HTTPException(status_code=401, detail="Invalid user token")
     try:
+        principal = Principal(
+            organization_id=row["organization_id"],
+            api_key_id=row["api_key_id"],
+            application_id=row["application_id"],
+            workspace_id=row["workspace_id"],
+            scopes=frozenset(row["scopes"]),
+            user_id=user_id,
+        )
         yield principal, session
     finally:
         clear_tenant(session)
+
+
+def _record_identity_check(
+    session: Session,
+    *,
+    organization_id: UUID,
+    api_key_id: UUID,
+    user_id: UUID | None,
+    accepted: bool,
+    reason_code: str,
+) -> None:
+    session.add(
+        AuditEvent(
+            organization_id=organization_id,
+            actor_api_key_id=api_key_id,
+            actor_user_id=user_id,
+            action="user_identity.accepted" if accepted else "user_identity.rejected",
+            resource_type="application_key",
+            resource_id=api_key_id,
+            details={"reason_code": reason_code},
+        )
+    )
+    session.commit()
 
 
 def _require_scope(principal: Principal, scope: str) -> None:
@@ -120,6 +211,7 @@ def _require_scope(principal: Principal, scope: str) -> None:
 def _key_read(record: ApiKey) -> ApiKeyRead:
     return ApiKeyRead(
         id=record.id,
+        application_id=record.application_id,
         key_prefix=record.key_prefix,
         name=record.name,
         scopes=record.scopes,
@@ -203,7 +295,11 @@ def create_organization(
     organization_read = OrganizationRead(
         id=row["id"], name=row["name"], slug=row["slug"], created_at=row["created_at"]
     )
-    return ApiKeyCreated(organization=organization_read, api_key=material.secret)
+    return ApiKeyCreated(
+        organization=organization_read,
+        api_key=material.secret,
+        application_id=material.record.application_id,
+    )
 
 
 @router.get("/organizations/{organization_id}", response_model=OrganizationRead)
@@ -778,6 +874,7 @@ def rotate_api_key(
         name=old_key.name,
         scopes=old_key.scopes,
         workspace_id=old_key.workspace_id,
+        application_id=old_key.application_id,
         expires_at=old_key.expires_at,
     )
     session.add(material.record)

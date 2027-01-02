@@ -40,9 +40,9 @@ This is retrieval evidence, not a generated response. There is no embedding gene
 
 ## Identity and permission boundary
 
-The API key is currently the only caller identity understood by the service. Scope checks restrict API operations; PostgreSQL RLS restricts rows to the key's organization and optional workspace. Users and memberships are created during bootstrap but have no sign-in or membership-management API. Group membership and per-document permissions are not evaluated by search.
+The API key authenticates the organization/workspace application and remains the required `Authorization` credential. An optional `X-OmniMind-User-Token` is verified against server-configured OIDC-compatible issuer/JWKS settings and bound to the API key's organization and stable application ID. Its subject is mapped to an explicitly linked, active user with organization membership. Requests without a user token retain current behavior; an invalid supplied token is rejected.
 
-An integrating application should retain its current identity provider and authorize users in its own backend. The present API cannot receive or enforce that user's resource-level entitlements. A future trusted authorization-context contract must bind verified host-user/group/permission context to the request and apply policy filtering before retrieval data is returned or passed to a model. Client-supplied user IDs or unverified claims must never define that context.
+This identity context does not yet change document visibility. API scopes and RLS still authorize current reads and keyword search at organization/workspace scope. Group membership, document grants, knowledge-base access modes, and user-level retrieval enforcement remain future work. Client-supplied user IDs and unverified claims are not accepted as identity. Configuration and linking details are in [verified user identity](../security/user-identity.md).
 
 ## Planned extension points
 

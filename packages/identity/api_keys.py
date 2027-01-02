@@ -40,6 +40,7 @@ def issue_key(
     name: str,
     scopes: list[str],
     workspace_id: uuid.UUID | None = None,
+    application_id: uuid.UUID | None = None,
     expires_at: datetime | None = None,
 ) -> KeyMaterial:
     key_id = uuid.uuid4()
@@ -50,6 +51,7 @@ def issue_key(
     return KeyMaterial(
         record=ApiKey(
             id=key_id,
+            application_id=application_id or key_id,
             organization_id=organization_id,
             workspace_id=workspace_id,
             name=name,
@@ -74,3 +76,9 @@ def inspect_key(raw_key: str) -> tuple[uuid.UUID, str] | None:
     if len(secret_part) < 40:
         return None
     return key_id, hmac.new(_pepper(), secret_part.encode(), hashlib.sha256).hexdigest()
+
+
+def identity_rate_limit_subject(key_id: uuid.UUID, key_digest: str) -> str:
+    """Return a non-reversible limiter key bound to the complete API credential."""
+    value = b"omnimind:user-identity-rate-limit:" + key_id.bytes + bytes.fromhex(key_digest)
+    return hmac.new(_pepper(), value, hashlib.sha256).hexdigest()
