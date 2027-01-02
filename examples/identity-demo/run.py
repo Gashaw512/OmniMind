@@ -314,6 +314,16 @@ def _search(api_key: str, token: str | None) -> tuple[int, set[str]]:
     }
 
 
+def _search_failure(
+    label: str, status_code: int, actual: set[str], expected: set[str]
+) -> DemoError:
+    return DemoError(
+        f"{label} expected HTTP 200 and {len(expected)} distinct policy documents; "
+        f"received HTTP {status_code} and {len(actual)} distinct documents "
+        f"({len(expected - actual)} missing, {len(actual - expected)} unexpected)"
+    )
+
+
 def _print_check(number: int, label: str, expected: str, actual: str) -> None:
     print(f"{number}. {label}\n   Expected: {expected}\n   Actual:   {actual}")
 
@@ -449,11 +459,13 @@ def _scenario(env_file: Path, environment: dict[str, str]) -> None:
     teller_token, _ = _token("teller", credential_by_username["teller"])
     loan_token, _ = _token("loan-officer", credential_by_username["loan-officer"])
     teller_status, teller_documents = _search(api_key, teller_token)
-    loan_status, loan_documents = _search(api_key, loan_token)
     if teller_status != 200 or teller_documents != document_ids:
-        raise DemoError("Valid teller search did not return both uploaded policies")
+        raise _search_failure("Valid teller search", teller_status, teller_documents, document_ids)
+    loan_status, loan_documents = _search(api_key, loan_token)
     if loan_status != 200 or loan_documents != document_ids:
-        raise DemoError("Valid loan-officer search did not return both uploaded policies")
+        raise _search_failure(
+            "Valid loan-officer search", loan_status, loan_documents, document_ids
+        )
 
     forged_parts = teller_token.split(".")
     signature = forged_parts[2]

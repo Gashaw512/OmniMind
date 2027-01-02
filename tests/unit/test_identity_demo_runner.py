@@ -74,3 +74,14 @@ def test_demo_failure_attempts_project_scoped_cleanup(
         identity_demo.up()
 
     assert calls[-1] == ("down", "--volumes", "--remove-orphans")
+
+
+def test_search_failure_reports_safe_status_and_document_counts() -> None:
+    expected = {"policy-a", "policy-b"}
+
+    error = identity_demo._search_failure("Valid teller search", 200, {"policy-a"}, expected)
+
+    assert str(error) == (
+        "Valid teller search expected HTTP 200 and 2 distinct policy documents; "
+        "received HTTP 200 and 1 distinct documents (1 missing, 0 unexpected)"
+    )
