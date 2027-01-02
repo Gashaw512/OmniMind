@@ -43,9 +43,9 @@ Changing the HMAC pepper invalidates all existing keys because plaintext secrets
 
 Request IDs are accepted only when they match a bounded safe character set; otherwise the API generates a UUID. Error responses are consistent and avoid exposing validation or database details. Request logs include method, path, status, and correlation ID but do not include authorization headers or request bodies.
 
-Redis supplies an atomic fixed-window rate limiter by client IP. Development has a process-local fallback when Redis is unavailable. Other environments fail request admission with 503, and `/ready` checks both PostgreSQL and Redis.
+Redis supplies an atomic fixed-window rate limiter by client IP and a separate bucket keyed by a server-HMAC of the complete API credential for identity checks. Development has a process-local fallback when Redis is unavailable. Other environments fail request admission with 503, and `/ready` checks both PostgreSQL and Redis.
 
 ## Verification state
 
-The latest complete local suite passed against an isolated PostgreSQL 18.1 cluster initialized with repository role bootstrap SQL and migrations: **53 passed, 1 skipped**. The skipped test needs Redis. The Compose PostgreSQL 16 image and Redis-backed test have not yet been verified together. See the [current project status](../project/status.md) for the verification boundary and the [tenancy security review](tenancy-review.md) for the finding-by-finding record.
+The last fully configured local suite passed against an isolated PostgreSQL 18.1 cluster initialized with repository role bootstrap SQL and migrations: **53 passed, 1 skipped**. The skipped test needs Redis. The current documentation/demo review environment lacks Docker and configured PostgreSQL test URLs, so its suite did not rerun those integration cases. See the [current project status](../project/status.md) for the verification boundary and the [tenancy security review](tenancy-review.md) for the finding-by-finding record.
 

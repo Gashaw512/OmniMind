@@ -6,6 +6,7 @@ Statuses describe the current repository, not delivery dates. OmniMind currently
 | --- | --- | --- |
 | Identity and tenancy | Implemented; PostgreSQL 18 integration-tested | Scoped API keys, workspace restrictions, transaction-local tenant context, forced RLS, and composite tenant constraints. PostgreSQL 16 Compose and Redis verification remains pending. |
 | End-user identity | Implemented; locally tested | Optional server-configured JWT/JWKS verification, stable `(issuer, subject)` mapping, active-user check, app/client binding, and trusted admin linking. Identity is not used to authorize document access. |
+| Identity demonstration | In progress; Docker verification pending | Keycloak realm, fake teller/loan-officer users, audit assertions, and a loopback-only Compose overlay are present; the local container run remains unverified here. |
 | Knowledge bases and documents | Implemented; PostgreSQL 18 integration-tested | PDF, DOCX, TXT, Markdown, CSV, and XLSX uploads, version history, status, reindex, delete, and source metadata. |
 | Ingestion execution | Implemented; PostgreSQL 18 integration-tested | PostgreSQL jobs, a separate polling worker, leases, bounded retries, interrupted-job recovery, and version-bound chunks. Filesystem storage is local-only; no S3 adapter. |
 | Keyword retrieval | Implemented; PostgreSQL 18 integration-tested | Full-text query over completed chunks from the current successful version, with document/chunk provenance. |

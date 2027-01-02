@@ -59,6 +59,7 @@ nav:
   - API reference: api/reference.md
   - Guides:
       - Documents: guides/documents.md
+      - Verified identity demo: guides/identity-demo.md
       - Docker Compose: deployment/docker.md
       - Self-hosting: deployment/self-hosted.md
   - Architecture:

@@ -4,6 +4,8 @@ OmniMind accepts an optional end-user access token alongside the existing applic
 
 This phase establishes identity only. It does not change which documents an application key can read. Groups, document grants, knowledge-base access modes, and per-user document enforcement are not implemented.
 
+Run the [local Keycloak identity demo](../guides/identity-demo.md) to exercise valid, forged, expired, disabled, and absent user-token behavior against the current API. It uses fake bank data and explicitly demonstrates that both users still see the same documents.
+
 ## Provider configuration
 
 Provider settings come only from server configuration. There is no API for changing them. `OMNIMIND_USER_IDENTITY_PROVIDERS` is a JSON array; each entry binds one organization and issuer to an audience, JWKS URL, and client-to-application mapping:

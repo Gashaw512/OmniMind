@@ -19,6 +19,8 @@ OmniMind is an early, pre-release, open-source API-first knowledge service for e
 
 Verified user identity does not yet change document access: end-user, group, and document-level permissions are not enforced. Applications must continue to enforce user permissions in their own backend. Semantic search, generated answers, SDKs, and external connectors are planned; agent execution is proposed. See [user identity configuration](docs/security/user-identity.md) and [project status](docs/project/status.md).
 
+Try the [verified identity demo](docs/guides/identity-demo.md) for a local Keycloak setup that exercises accepted, rejected, disabled, and key-only requests against fake policy documents.
+
 ## Architecture
 
 ```mermaid

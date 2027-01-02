@@ -1,0 +1,28 @@
+services:
+  api:
+    ports: !override
+      - "127.0.0.1:8000:8000"
+    environment:
+      OMNIMIND_USER_IDENTITY_PROVIDERS: ${OMNIMIND_USER_IDENTITY_PROVIDERS:-[]}
+      OMNIMIND_USER_IDENTITY_ALLOW_HTTP_IN_DEVELOPMENT: "true"
+
+  migrate:
+    environment:
+      OMNIMIND_USER_IDENTITY_PROVIDERS: ${OMNIMIND_USER_IDENTITY_PROVIDERS:-[]}
+      OMNIMIND_USER_IDENTITY_ALLOW_HTTP_IN_DEVELOPMENT: "true"
+    volumes:
+      - ./examples/identity-demo:/demo/identity-demo:ro
+      - ./scripts:/demo/scripts:ro
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: identity-demo-admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${OMNIMIND_DEMO_KEYCLOAK_ADMIN_PASSWORD:?demo runner must set admin password}
+      KC_HOSTNAME: http://keycloak:8080
+      KC_HOSTNAME_STRICT: "false"
+    ports:
+      - "127.0.0.1:8081:8080"
+    volumes:
+      - ./examples/identity-demo/realm:/opt/keycloak/data/import:ro

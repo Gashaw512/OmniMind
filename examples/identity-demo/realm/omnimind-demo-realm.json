@@ -1,0 +1,74 @@
+{
+  "realm": "omnimind-demo",
+  "enabled": true,
+  "displayName": "OmniMind Identity Demo",
+  "accessTokenLifespan": 30,
+  "notBefore": 0,
+  "clients": [
+    {
+      "clientId": "omnimind-demo-client",
+      "name": "OmniMind local identity demo",
+      "enabled": true,
+      "publicClient": true,
+      "protocol": "openid-connect",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "protocolMappers": [
+        {
+          "name": "OmniMind API audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "omnimind-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        },
+        {
+          "name": "Required not-before claim for local verification demo",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "nbf",
+            "claim.value": "1767225600",
+            "jsonType.label": "long",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "username": "teller",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "teller@example.test",
+      "firstName": "Terry",
+      "lastName": "Teller",
+      "attributes": { "demoRole": ["teller"] },
+      "credentials": [
+        { "type": "password", "value": "Fake-Teller-Password-2027", "temporary": false }
+      ]
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "username": "loan-officer",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "loan-officer@example.test",
+      "firstName": "Lori",
+      "lastName": "Loan Officer",
+      "attributes": { "demoRole": ["loan-officer"] },
+      "credentials": [
+        { "type": "password", "value": "Fake-Loan-Password-2027", "temporary": false }
+      ]
+    }
+  ]
+}

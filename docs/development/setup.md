@@ -38,7 +38,7 @@ Get-Content .env | ForEach-Object {
 
 Do not print the resulting environment or commit `.env`.
 
-Optional end-user token verification uses the server-only `OMNIMIND_USER_IDENTITY_PROVIDERS` setting. Leave it as `[]` when no provider is configured. See [verified user identity](../security/user-identity.md) for the provider format, HTTPS requirements, and trusted user-link command. This setting does not enable user-level document permissions.
+Optional end-user token verification uses the server-only `OMNIMIND_USER_IDENTITY_PROVIDERS` setting. Leave it as `[]` when no provider is configured. See [verified user identity](../security/user-identity.md) for the provider format, HTTPS requirements, and trusted user-link command. The [identity demo](../guides/identity-demo.md) shows the development-only HTTP exception and a fixed Keycloak issuer; this exception is not enabled by the base Compose configuration or production defaults. Identity does not enable user-level document permissions.
 
 ## Run the PostgreSQL integration suite
 

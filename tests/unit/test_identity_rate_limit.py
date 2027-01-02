@@ -8,7 +8,13 @@ def test_user_token_attempts_are_rate_limited_per_api_key_before_database(monkey
     api = importlib.import_module("apps.api.main")
     key_id = uuid.uuid4()
     subjects: list[str] = []
-    expected_subject = api.identity_rate_limit_subject(key_id, "d" * 64)
+    expected_subject = "opaque-credential-bucket"
+
+    monkeypatch.setattr(
+        api,
+        "identity_rate_limit_subject",
+        lambda _key_id, _key_digest: expected_subject,
+    )
 
     async def allow(subject: str) -> tuple[bool, int]:
         subjects.append(subject)
