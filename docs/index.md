@@ -16,6 +16,7 @@ OmniMind can verify an optional OIDC-compatible end-user token alongside an appl
 
 ## Technical reference
 
+- [How OmniMind connects](architecture/connects.md) — current architecture, status, and interactive request flows
 - [Architecture and data flow](architecture/overview.md)
 - [Security model and limits](security/model.md)
 - [Development and testing](development/setup.md)
